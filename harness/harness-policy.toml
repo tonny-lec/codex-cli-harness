@@ -1,0 +1,67 @@
+version = 1
+
+[stop_gate]
+# Session-level cap when Stop runs without stop_hook_active=true (stop_hook_active=true always releases immediately)
+max_blocks_per_turn = 3
+verify_timeout_secs = 120
+# Trigger verification on Stop only when workspace has uncommitted changes
+require_git_dirty_to_verify = true
+
+[post_tool]
+timeout_ms = 800
+run_targeted_formatter = true
+
+[protected_paths]
+# Block reads, writes, and shell command arguments referencing sensitive paths
+blocked_globs = [
+  "**/.env",
+  "**/.env.*",
+  "!**/.env.example",
+  "**/*.pem",
+  "**/*.key",
+  "**/*id_rsa*",
+  "**/*id_ed25519*",
+  "**/.aws/credentials",
+  "**/.npmrc",
+  "**/.pypirc",
+]
+
+[git_guard]
+protected_branches = ["main", "master", "production"]
+forbid_commit_on_protected_branch = true
+forbid_add_all = true
+forbid_no_verify = true
+
+[rule_beating]
+# Inspect newly added diff lines in PostToolUse for unjustified suppression directives
+patterns = [
+  "@ts-ignore",
+  "@ts-nocheck",
+  "@ts-expect-error",
+  "eslint-disable",
+  "#[allow(",
+  "# noqa",
+  "type: ignore",
+  "nolint",
+]
+
+[secrets]
+# Shared regexes for UserPromptSubmit secret scanning and telemetry redaction
+regexes = [
+  "sk-[A-Za-z0-9]{20,}",
+  "ghp_[A-Za-z0-9]{30,}",
+  "github_pat_[A-Za-z0-9_]{20,}",
+  "AKIA[0-9A-Z]{16}",
+  "-----BEGIN (RSA|EC|OPENSSH|PRIVATE) KEY-----",
+]
+
+[followup_stance]
+# Inject concise dialog-stance & non-sycophancy reminder on Turn 2+ in UserPromptSubmit
+enabled = true
+
+[stop_guard]
+# Deterministic Stop hook diff guards (ported from codex-slop)
+enabled = true
+check_suppressions = true
+check_local_paths = true
+check_nested_repo_pollution = true

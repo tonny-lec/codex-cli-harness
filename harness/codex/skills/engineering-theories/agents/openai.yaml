@@ -1,0 +1,7 @@
+policy:
+  allow_implicit_invocation: false
+
+interface:
+  display_name: "Engineering Theories"
+  short_description: "技術判断の根拠と反証を理論集から選ぶ"
+  default_prompt: "$engineering-theories を使い、推奨案の根拠と結論が変わる条件を示してください。"

@@ -1,0 +1,17 @@
+{
+  "name": "harness",
+  "version": "0.2.0",
+  "description": "編集対象と Git 操作を点検し、プロジェクトの検証結果を記録します。",
+  "license": "MIT",
+  "homepage": "https://github.com/tonny-lec/codex-cli-harness",
+  "repository": "https://github.com/tonny-lec/codex-cli-harness",
+  "skills": "./codex/skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Codex CLI Harness",
+    "shortDescription": "7 つのフックと 12 の開発スキル",
+    "defaultPrompt": [
+      "このプロジェクトの検証方法を提案してください。"
+    ]
+  }
+}
