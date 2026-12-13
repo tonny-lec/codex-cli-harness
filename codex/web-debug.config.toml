@@ -1,0 +1,5 @@
+# Profile: web-debug (frontend verification paired with project-local browser MCP)
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"

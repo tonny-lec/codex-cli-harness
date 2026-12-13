@@ -1,0 +1,8 @@
+{
+  "session_id": "sess_test_01",
+  "cwd": ".",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git add ."
+  }
+}

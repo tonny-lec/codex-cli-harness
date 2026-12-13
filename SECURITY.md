@@ -1,0 +1,27 @@
+# セキュリティと情報の取り扱い
+
+## 問題の報告
+
+**認証情報や未公開の脆弱性の詳細を、公開 Issue、PR、コメントに載せないでください。**
+
+[GitHub の Security タブ](https://github.com/tonny-lec/codex-cli-harness/security) に **Report a vulnerability** が表示される場合は、そこから非公開で報告してください。非公開の窓口が表示されない場合は、再現方法・影響箇所・対象環境を伏せたまま、連絡方法の案内だけをメンテナーに求めてください。通常の使い方や再現可能な不具合は [開発ガイド](CONTRIBUTING.md) を参照してください。
+
+Please keep vulnerability details, private configuration, and credentials out of public issues and pull requests. If **Report a vulnerability** is available under **Security**, use that private channel. Otherwise, request a private contact method without disclosing the issue.
+
+## 実行を信頼する範囲
+
+| 場所 | 実行前に確認すること |
+| --- | --- |
+| [導入スクリプト](scripts/install.sh) | ビルド、実行ファイルの配置、設定の統合、リンクの置き換えが行われます。[退避と復元](docs/ja/install.md)を先に確認してください。 |
+| [フック定義](codex/hooks.json) | [Codex のフック管理](https://developers.openai.com/codex/hooks/)で実行先を確認してください。リンク先や同じ名前のバイナリを更新した場合は実体も確認します。 |
+| [Stop](docs/ja/stop.md) | 条件を満たすとプロジェクトの検証スクリプトを起動します。初めて開くプロジェクトでは、そのスクリプトから実行されるビルド手順や依存コードも確認してください。 |
+| [編集後の処理](docs/ja/hooks.md#after) | 対象形式で整形ツールを起動し、ファイルを書き換える場合があります。使用するツールと差分を確認してください。 |
+| [常設指示と役割](docs/ja/instructions.md) | 指示、役割名、文字列による検査だけでは権限を隔離できません。実際に使えるツール、認証、サンドボックスと承認設定を点検してください。 |
+
+## 共有前に除くもの
+
+- 個人の `config.toml`、認証ファイル、バックアップ、会話の記録、`sync-config --dry-run` の全文。
+- `state/` や `telemetry/` の生データ。セッション識別子、端末のパス、プロジェクト名やブランチを推測できる情報が含まれることがあります。
+- テスト出力、端末のスクリーンショット、診断結果のうち、ユーザー名、非公開の URL、機密値や実データが分かる部分。
+
+[伏せ字処理](docs/ja/telemetry.md#redact) の対象は特定の形式です。文字列の検出と置換だけで、すべての機密情報の除去を保証することはできません。実データを貼る前に、架空のパスと短い入力例だけで再現できるか確認してください。

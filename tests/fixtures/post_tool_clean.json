@@ -1,0 +1,9 @@
+{
+  "session_id": "sess_test_01",
+  "cwd": ".",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "src/app.ts",
+    "new_string": "const value: number = 42;"
+  }
+}

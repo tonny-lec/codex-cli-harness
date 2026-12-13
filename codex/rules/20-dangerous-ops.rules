@@ -1,0 +1,35 @@
+prefix_rule(
+    pattern = ["rm", ["-rf", "-fr"]],
+    decision = "forbidden",
+    justification = "Recursive forced deletion is forbidden; remove explicit targets safely",
+    match = [
+        "rm -rf /tmp/build",
+    ],
+    not_match = [
+        "rm target_file.tmp",
+    ],
+)
+
+prefix_rule(
+    pattern = [["curl", "wget"]],
+    decision = "prompt",
+    justification = "Outbound network requests require explicit approval",
+    match = [
+        "curl -s https://example.com",
+    ],
+    not_match = [
+        "rg curl src/",
+    ],
+)
+
+prefix_rule(
+    pattern = ["sudo"],
+    decision = "forbidden",
+    justification = "Privilege escalation is forbidden in agent sessions",
+    match = [
+        "sudo rm /etc/hosts",
+    ],
+    not_match = [
+        "echo sudo",
+    ],
+)

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MODE="${1:---fast}"
+
+case "$MODE" in
+  --fast)
+    echo "[verify] running fast checks..."
+    # Customize with project lint, typecheck, and fast unit tests (target 30-90s):
+    # cargo check --workspace && cargo test --lib
+    # npm run lint && npm run typecheck && npm test -- --run
+    ;;
+  --full)
+    echo "[verify] running full suite..."
+    # Customize with full build, integration tests, and security checks:
+    # cargo test --workspace --all-targets
+    # npm run build && npm test
+    ;;
+  *)
+    echo "Usage: $0 [--fast|--full]" >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,40 @@
+[リポジトリのトップ](../../README.md) · [English](../../README.en.md)
+
+# Codex CLI ハーネス 日本語ガイド
+
+「ハーネス」は、Codex CLI に組み合わせる作業の指示、ツールの実行を点検するプログラム、プロジェクトの検証手順を指します。このガイドから、設定ファイル、判定を行う Rust の関数、実際のテストへ進めます。
+
+## やりたいことから探す
+
+| やりたいこと | 最初に開くページ | 分かること |
+| --- | --- | --- |
+| 普段の設定を変えずに試す | [2 件の入力を判定する](../../README.md) | 操作が許可された場合と、拒否された場合の見分け方 |
+| 失敗するテストを直してみる | [検証チュートリアル](tutorial.md) | 未設定・失敗・合格の違いと、ログの見方 |
+| 自分の端末で使う | [導入・更新・復元](install.md) | 必要なツール、変更箇所、退避、フックの確認 |
+| 作業中の疑問を解決する | [トラブルシューティング](troubleshooting.md) | 症状ごとの確認順、終了理由、実行先の誤り |
+| チームで使う前に点検する | [信頼範囲と記録](../../SECURITY.md) | スクリプトが動く条件、端末に残る情報、共有時の注意 |
+| 自分で改良する | [開発ガイド](../../CONTRIBUTING.md) | 検査の準備、変更の確かめ方、報告・提案の方法 |
+
+## 13 章の詳解
+
+| 章 | 内容 | よく使う項目 |
+| --- | --- | --- |
+| 01 | [依頼から完了まで](overview.md) | [誰が何を判断するか](overview.md#layers) |
+| 02 | [配置と起動設定](configuration.md) | [設定ファイルの位置](configuration.md#where) · [5 種類のプロファイル](configuration.md#profile) |
+| 03 | [常設指示と 4 つの担当役](instructions.md) | [承認が必要な操作](instructions.md#authority) · [担当役の権限](instructions.md#roles) |
+| 04 | [12 のスキルと依頼文](skills.md) | [不具合調査](skills.md#s-root-cause-debug) · [変更の影響](skills.md#s-blast-radius) · [レビュー](skills.md#s-adversarial-review) |
+| 05 | [7 つのフックとコマンド規則](hooks.md) | [呼び出しの順番](hooks.md#seven) · [保護パス](hooks.md#protect) · [承認通知](hooks.md#notify) |
+| 06 | [プロジェクトの検証設定](project.md) | [通常配置と入れ子](project.md#layout) · [どこを検査するか](project.md#marker) · [終了値](project.md#contract) |
+| 07 | [Stop の判定と理由コード](stop.md) | [実行前](stop.md#reason1) · [実施の可否](stop.md#reason2) · [実行後](stop.md#reason3) |
+| 08 | [状態と記録の読み方](telemetry.md) | [伏せ字の範囲](telemetry.md#redact) · [集計](telemetry.md#summary) · [検証結果の 5 分類](telemetry.md#outcome) |
+| 09 | [CLI の管理コマンド](cli.md) | [診断](cli.md#doctor) · [設定の同期](cli.md#sync) · [Git 作業ツリー](cli.md#wtcreate) |
+| 10 | [テストと入力例](tests.md) | [Rust の試験](tests.md#tests1) · [規則評価](tests.md#rulecase1) · [入力データ](tests.md#fixture1) |
+| 11 | [関数から実装を探す](implementation.md) | [コマンドの入口](implementation.md#fn-dispatch) · [検査の実行](implementation.md#fn-verify-1) |
+| 12 | [設計・開発の理論索引](theories.md) | [要求工学](theories.md#requirements-engineering) · [設計](theories.md#architecture-design) · [テスト](theories.md#testing-and-acceptance) など 9 工程 |
+| 13 | [英日用語集](glossary.md) | [基本用語](glossary.md#words-basic) · [Git](glossary.md#words-git) · [ログ](glossary.md#words-log) |
+
+## 読み方の例
+
+「変更したのにテストが走らない」という場合、まず [終了理由の表](stop.md#reason2) で `reason_code` を探します。`CLEAN_TREE` なら [対象リポジトリの決め方](stop.md#target-order)、`VERIFY_UNCONFIGURED` なら [ひな型の置き換え方](tutorial.md) に進みます。動作をコードで確認するには、表にある `L155` などの行番号を選びます。
+
+GitHub では、各ファイルの上にある見出し一覧やブラウザーのページ内検索も使えます。スキル名の先頭の `$` は Codex への呼び出しに含めます。`--fast` などの引数は、記載されたコマンドに渡します。

@@ -1,0 +1,5 @@
+# Profile: readonly (codebase exploration, design review, independent auditing)
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+sandbox_mode = "read-only"
+approval_policy = "on-request"

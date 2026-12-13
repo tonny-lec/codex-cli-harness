@@ -1,0 +1,7 @@
+# Project-local Codex overrides.
+# Keep global invariants and hooks centralized in ~/.codex/.
+# Define project-scoped MCP servers here instead of polluting global config.toml:
+#
+# [mcp_servers.playwright]
+# command = "npx"
+# args = ["-y", "@playwright/mcp@latest"]

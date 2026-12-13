@@ -1,0 +1,9 @@
+{
+  "session_id": "sess_test_01",
+  "cwd": ".",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git push origin feat/x?token=secret123"
+  },
+  "message": "Push branch to origin"
+}

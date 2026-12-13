@@ -1,0 +1,5 @@
+{
+  "session_id": "sess_test_01",
+  "cwd": ".",
+  "prompt": "Please refactor the parser module and run cargo test."
+}

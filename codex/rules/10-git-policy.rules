@@ -1,0 +1,50 @@
+prefix_rule(
+    pattern = ["git", "push"],
+    decision = "prompt",
+    justification = "Pushing to remote affects shared history and requires explicit human approval",
+    match = [
+        "git push origin feat/x",
+        "git push",
+    ],
+    not_match = [
+        "git status",
+    ],
+)
+
+prefix_rule(
+    pattern = ["git", "push", ["--force", "-f", "--force-with-lease"]],
+    decision = "forbidden",
+    justification = "Force-pushing from an autonomous agent session is forbidden; run manually if truly intended",
+    match = [
+        "git push --force origin main",
+        "git push -f",
+    ],
+    not_match = [
+        "git push origin feat/x",
+    ],
+)
+
+prefix_rule(
+    pattern = ["git", "reset", "--hard"],
+    decision = "forbidden",
+    justification = "Hard reset discards uncommitted work irreversibly",
+    match = [
+        "git reset --hard HEAD~1",
+    ],
+    not_match = [
+        "git reset --soft HEAD~1",
+    ],
+)
+
+prefix_rule(
+    pattern = ["gh", ["pr", "issue"], ["create", "merge", "close", "edit"]],
+    decision = "prompt",
+    justification = "External state mutation on GitHub requires human confirmation",
+    match = [
+        "gh pr create --fill",
+        "gh pr merge 42",
+    ],
+    not_match = [
+        "gh pr view 42",
+    ],
+)

@@ -1,0 +1,5 @@
+# Profile: fast (small scoped edits, boilerplate, lightweight formatting)
+model = "gpt-6.3-astra"
+model_reasoning_effort = "low"
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"

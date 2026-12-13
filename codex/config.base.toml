@@ -1,0 +1,40 @@
+#:schema https://developers.openai.com/codex/config-schema.json
+
+# Default model and reasoning effort
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+
+# Defense-in-depth defaults: workspace-scoped writes, explicit approval on non-allowed ops
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+
+# Combined global + project AGENTS.md budget (32 KiB)
+project_doc_max_bytes = 32768
+
+[sandbox_workspace_write]
+# Block unrestricted outbound network access from inside the sandbox by default
+network_access = false
+
+[features]
+hooks = true
+multi_agent_v2 = true
+
+[agents]
+max_threads = 6
+max_depth = 1
+
+[agents.explorer]
+description = "Fast, read-only codebase investigator for locating symbols, call sites, and config boundaries."
+config_file = "agents/explorer.toml"
+
+[agents.reviewer]
+description = "Independent high-reasoning auditor for architecture boundaries, security, invariants, and test completeness."
+config_file = "agents/reviewer.toml"
+
+[agents.verifier]
+description = "Adversarial execution verifier that runs checks and reproduction tests to prove correctness or expose breakage."
+config_file = "agents/verifier.toml"
+
+[agents.implementer]
+description = "Scoped implementation worker assigned to disjoint files or modules with clear acceptance criteria."
+config_file = "agents/implementer.toml"
