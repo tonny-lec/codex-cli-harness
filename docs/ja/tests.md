@@ -6,6 +6,7 @@
 
 [検査を実行する前の準備](../../CONTRIBUTING.md) · [Rust テスト](../../crates/codex-harness/tests/) · [規則の検査](../../tests/rules_eval.sh)
 
+- [プラグインの導入・解除試験](#install-tests)
 - [単体試験　環境と実行管理](#tests1)
 - [単体試験　規則と伏せ字](#tests8)
 - [単体試験　設定の統合と記録](#tests14)
@@ -23,6 +24,44 @@
 - [規則の試験　GitHub の更新](#rulecase5)
 - [規則の試験　削除・通信・権限](#rulecase6)
 - [試験の入力ファイル](#fixture1)
+
+<a name="install-tests"></a>
+
+## プラグインの導入・解除試験
+
+### 補助ツールの境界条件
+
+[`onboarding.rs`](../../crates/codex-harness/tests/onboarding.rs) は一時的なホームを使います。`./.codex/verify.sh --fast` に含まれます。
+
+| 入力と場面 | 期待する動作 |
+| --- | --- |
+| [プレビューと確認の中止](../../crates/codex-harness/tests/onboarding.rs#L27) | 実際の導入に進まず、設定フォルダーも作らない。 |
+| [別の配布元、不正な設定、従来のフック](../../crates/codex-harness/tests/onboarding.rs#L39) | 設定内容を出力せずに停止する。 |
+| [リンクになった設定](../../crates/codex-harness/tests/onboarding.rs#L67) | リンク先のファイルを書き換えない。 |
+| [検査の候補と既存ファイル](../../crates/codex-harness/tests/onboarding.rs#L80) | スクリプト本文を表示・実行せず、候補、未設定のひな型、既存の検査を区別する。 |
+| [未導入での解除](../../crates/codex-harness/tests/onboarding.rs#L116) | 何も作らずに正常終了する。 |
+
+### Codex CLI に登録して確かめる範囲
+
+[`tests/plugin_install.py`](../../tests/plugin_install.py) は実際の Codex CLI とローカルに用意した Git 配布元を使います。配布元の URL は試験用のプロセス内だけで差し替え、Git の通信はローカルのファイルに限定します。[実行方法](../../CONTRIBUTING.md#distribution)を参照してください。
+
+| 対象 | 確かめること |
+| --- | --- |
+| [配布ファイル](../../tests/plugin_install.py#L77) | 許可したファイル名だけが入り、実行権限、実行ファイルの内容、ライセンスと第三者表示が一致する。 |
+| [コミット指定と失敗](../../tests/plugin_install.py#L118) | ブランチが進んでも指定した版を取得する。存在しない版を指定したら、追加した配布元を外し、元の設定を残す。 |
+| [初回の導入](../../tests/plugin_install.py#L137) | 設定フォルダーがないホームでも導入、確認、解除ができる。 |
+| [配布元の重複](../../tests/plugin_install.py#L145) | ホームに同名の配布元があれば停止し、既存の設定を残す。 |
+| [対話と退避](../../tests/plugin_install.py#L154) | 日本語の回答、相対パス指定、再実行、退避ファイルの権限、導入後に利用者が追記した設定を確認する。 |
+| [既存の配布元](../../tests/plugin_install.py#L167) | 自分で先に登録していた配布元は解除後も残る。 |
+| [通常の 2 コマンド](../../tests/plugin_install.py#L173) | 日本語と空白のあるパスで登録する。既存の指示、認証の代用ファイル、ルールに変更がない。 |
+| [Codex の認識](../../tests/plugin_install.py#L30) | ローカルの app-server に問い合わせる。7 イベントは未信頼、スキルは `harness:project-init` を含む 12 件。モデルへの依頼は送らない。 |
+| [更新](../../tests/plugin_install.py#L187) | 配布元の更新と同じ版の再登録後にも実行ファイルが存在し、登録を確認できる。 |
+| [フックと記録](../../tests/plugin_install.py#L192) | フック定義のコマンドに架空の入力を渡す。許可と拒否が 1 件ずつで、専用の設定と記録が使われる。 |
+| [初回の設定保存](../../tests/plugin_install.py#L209) | ポリシーの権限、手作業で加えた変更の保持、ファイルの代わりに同名のフォルダーがある場合の停止を確認する。 |
+| [検査の実行結果](../../tests/plugin_install.py#L226) | ひな型、失敗する例、通る例で `not_run`、`failed`、`passed` がそれぞれ 1 件になる。 |
+| [解除後](../../tests/plugin_install.py#L236) | プラグインのキャッシュが外れ、利用者が編集した設定は残る。 |
+
+Codex による発見と各コマンドの動作を分けて試験しています。個人のフックを自動的に信頼する操作や、対話画面でのモデルの応答は試験に含めません。
 
 <a name="tests1"></a>
 

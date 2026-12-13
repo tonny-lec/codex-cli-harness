@@ -28,7 +28,9 @@
 
 ## いつ、どの処理が呼ばれるか
 
-フックは特定の出来事を合図に起動する処理です。各行の英語名の下にある引数を、`$HOME/.local/bin/codex-harness hook` に渡します。
+フックは特定の出来事を合図に起動する処理です。各行の英語名の下にある引数を、プラグインでは `"${PLUGIN_ROOT}/bin/harness" hook`、一括導入では `$HOME/.local/bin/codex-harness hook` に渡します。[配布処理](../../scripts/package.py)は呼び出し先を置き換え、イベント・条件・上限時間を引き継ぎます。
+
+プラグインでは [起動用スクリプト](../../packaging/harness) が OS と CPU に合わせて同梱の本体を選びます。後半で扱う `.rules` ファイルを個人設定へ追加する処理はありません。
 
 | 出来事と引数 | 上限 | 呼び出す理由 |
 | --- | --- | --- |
@@ -42,7 +44,7 @@
 
 `PreToolUse` と `PostToolUse` の `matcher = .*` は対象のツール名すべてに一致します。実際に呼ばれる範囲は Codex の対応状況によります。1 回の依頼でツール処理は 0 回から複数回、承認は必要時だけです。 [公式のフック仕様](https://developers.openai.com/codex/hooks/)
 
-**原文**　[`hooks.json`](../../codex/hooks.json) · [`cli.rs L42`](../../crates/codex-harness/src/cli.rs#L42) · [`mod.rs L79`](../../crates/codex-harness/src/hooks/mod.rs#L79)
+**原文**　[`hooks.json`](../../codex/hooks.json) · [`cli.rs L50`](../../crates/codex-harness/src/cli.rs#L50) · [`mod.rs L79`](../../crates/codex-harness/src/hooks/mod.rs#L79)
 
 **関連**　[この条件なら、検査は動く？](stop.md#try-stop) · [承認を求める通知の意味](#notify)
 

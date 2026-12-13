@@ -7,6 +7,7 @@
 関数名から定義行へ移動できます。同じ名前の関数は型、対象 OS、ファイルで区別します。[試験名と検査内容](tests.md) も参照してください。
 
 - [プログラムの入口と会話の処理](#fn-dispatch)
+- [プラグインの管理と検査の提案](#fn-install)
 - [共通の入出力と状態](#fn-mod-1)
 - [ツール実行前の解析](#fn-pre_tool-1)
 - [編集の点検と整形](#fn-post_tool-1)
@@ -29,9 +30,9 @@
 
 | ファイルと定義名 | 何をするか |
 | --- | --- |
-| `main.rs`<br>`main` [L7](../../crates/codex-harness/src/main.rs#L7) | 引数を読み、各コマンドに振り分け、フックの異常を捕捉して終了値を返す。 |
+| `main.rs`<br>`main` [L9](../../crates/codex-harness/src/main.rs#L9) | 引数を読み、各コマンドに振り分け、フックの異常を捕捉して終了値を返す。 |
 | `lib.rs`<br>`resolve_codex_home` [L15](../../crates/codex-harness/src/lib.rs#L15) | 指定引数、環境変数、標準の場所の順で設定ルートを決める。 |
-| `cli.rs`<br>`as_str` [L60](../../crates/codex-harness/src/cli.rs#L60) | フックの種類を記録用の正式なイベント名に変換する。 |
+| `cli.rs`<br>`as_str` [L68](../../crates/codex-harness/src/cli.rs#L68) | フックの種類を記録用の正式なイベント名に変換する。 |
 | `session.rs`<br>`handle_start` [L11](../../crates/codex-harness/src/hooks/session.rs#L11) | Git と検査入口を調べ、会話の初期状態を記録する。 |
 | `session.rs`<br>`handle_end` [L56](../../crates/codex-harness/src/hooks/session.rs#L56) | 会話の状態ファイルの削除を試み、終了を記録する。 |
 | `permission.rs`<br>`handle` [L11](../../crates/codex-harness/src/hooks/permission.rs#L11) | 承認への注意を OS に通知し、その成否を記録する。 |
@@ -41,9 +42,66 @@
 
 **原文**　[`main.rs`](../../crates/codex-harness/src/main.rs) · [`lib.rs`](../../crates/codex-harness/src/lib.rs) · [`cli.rs`](../../crates/codex-harness/src/cli.rs) · [`session.rs`](../../crates/codex-harness/src/hooks/session.rs) · [`permission.rs`](../../crates/codex-harness/src/hooks/permission.rs) · [`prompt.rs`](../../crates/codex-harness/src/hooks/prompt.rs)
 
-**関連**　[6 系統のコマンドを区別する](cli.md#commands) · [最初の依頼と、続きの質問](hooks.md#prompt)
+**関連**　[10 個のコマンドを区別する](cli.md#commands) · [最初の依頼と、続きの質問](hooks.md#prompt)
 
 [この章の先頭へ](#chapter)
+
+<a name="fn-install"></a>
+
+## プラグインの管理と検査の提案
+
+[操作方法](cli.md#setup) · [導入試験](tests.md#install-tests) · [配布の構成](../../CONTRIBUTING.md#distribution)
+
+### 登録の変更と復旧
+
+| `mod.rs` の関数 | 何をするか |
+| --- | --- |
+| `optional_config` [L23](../../crates/codex-harness/src/onboarding/mod.rs#L23) | 設定ファイルの種類と大きさを確認し、元の内容を読み取る。 |
+| `registration` [L34](../../crates/codex-harness/src/onboarding/mod.rs#L34) | 配布元・有効状態と、同じ配布元を使う他の登録を区別する。 |
+| `legacy_present` [L70](../../crates/codex-harness/src/onboarding/mod.rs#L70) | 従来のフックを重ねて動かさないように、既存の 2 ファイルを調べる。 |
+| `private_dir` [L84](../../crates/codex-harness/src/onboarding/mod.rs#L84) | 退避先を用意し、ほかの利用者からアクセスできる場合は停止する。 |
+| `save_new` [L106](../../crates/codex-harness/src/onboarding/mod.rs#L106) | 退避ファイルや登録記録を新規に作り、書き込みを同期する。 |
+| `backup` [L118](../../crates/codex-harness/src/onboarding/mod.rs#L118) | 現在の設定があれば日時とプロセス ID を使った名前で退避する。 |
+| `confirm` [L134](../../crates/codex-harness/src/onboarding/mod.rs#L134) | 確認入力を読む。空の返事なら中止する。 |
+| `next_steps` [L145](../../crates/codex-harness/src/onboarding/mod.rs#L145) | 新しいセッションでのフック確認と、検証設定用のスキル名を案内する。 |
+| `rollback` [L150](../../crates/codex-harness/src/onboarding/mod.rs#L150) | 失敗した導入で新規に登録した内容の解除を試みる。 |
+| `install` [L161](../../crates/codex-harness/src/onboarding/mod.rs#L161) | 配布元、取得対象、有効状態を順に確認し、自分で配布元を追加した場合は記録する。 |
+| `change` [L195](../../crates/codex-harness/src/onboarding/mod.rs#L195) | 導入と解除に共通の確認、重複の検査、退避、登録の変更をまとめる。 |
+| `report` [L271](../../crates/codex-harness/src/onboarding/mod.rs#L271) | 結果を終了値に変換し、失敗したら説明を標準エラーに出す。 |
+| `manage` [L281](../../crates/codex-harness/src/onboarding/mod.rs#L281) | 設定先を絶対パスにして導入または解除を開始する。 |
+| `status` [L289](../../crates/codex-harness/src/onboarding/mod.rs#L289) | 登録の有効性と現在の場所にある検証設定の手がかりを表示する。 |
+
+### Codex CLI への問い合わせ
+
+| `client.rs` の関数 | 何をするか |
+| --- | --- |
+| `plugin` [L11](../../crates/codex-harness/src/onboarding/client.rs#L11) | Codex CLI のサブプロセスを実行する。時間と出力の読み取り量を制限する。 |
+| `list` [L60](../../crates/codex-harness/src/onboarding/client.rs#L60) | Codex が返した一覧を JSON として読み取る。 |
+| `check_market` [L66](../../crates/codex-harness/src/onboarding/client.rs#L66) | 設定ファイルにない同名の配布元も含めて、登録先が想定通りか調べる。 |
+| `pinned` [L81](../../crates/codex-harness/src/onboarding/client.rs#L81) | プラグイン名、配布元、Git の URL、取得するフォルダー、コミット指定の書式を照合する。 |
+| `check_payload` [L94](../../crates/codex-harness/src/onboarding/client.rs#L94) | 追加できる対象が 1 つで、配布先を確認できることを確かめる。 |
+| `installed` [L110](../../crates/codex-harness/src/onboarding/client.rs#L110) | 対象がインストールされ、有効になっていることを Codex の一覧で確認する。 |
+
+### プロジェクトの読み取り
+
+| `suggest.rs` の関数 | 何をするか |
+| --- | --- |
+| `regular` [L5](../../crates/codex-harness/src/onboarding/suggest.rs#L5) | リンクをたどらず、通常のファイルであることを調べる。 |
+| `contents` [L9](../../crates/codex-harness/src/onboarding/suggest.rs#L9) | 1 MiB までのファイルを読み込む。大きすぎる場合は候補から外す。 |
+| `node_commands` [L24](../../crates/codex-harness/src/onboarding/suggest.rs#L24) | ロックファイルと scripts の名前から候補を作る。処理本文は出力しない。 |
+| `verification_hint` [L50](../../crates/codex-harness/src/onboarding/suggest.rs#L50) | 外側の指定、リンク、未設定のひな型、既存の検査を区別する。 |
+| `print_suggestions` [L77](../../crates/codex-harness/src/onboarding/suggest.rs#L77) | Node.js、Rust、Go、Python の候補を並べ、実行前に確認することを案内する。 |
+
+### 配布ファイルを作る処理
+
+| [`scripts/package.py`](../../scripts/package.py) の関数 | 何をするか |
+| --- | --- |
+| `dump` [L21](../../scripts/package.py#L21) | 日本語をそのまま読める JSON に整える。 |
+| `catalog` [L25](../../scripts/package.py#L25) | 完全なコミット ID を確認して [配布元の一覧](../../.agents/plugins/marketplace.json) を作る。 |
+| `copy` [L36](../../scripts/package.py#L36) | 通常ファイルだけをコピーし、実行するものにだけ実行権を付ける。 |
+| `plugin` [L44](../../scripts/package.py#L44) | フックの呼び出し先を変換し、スキル、ひな型、実行ファイル、ライセンスを集める。 |
+| `archive` [L91](../../scripts/package.py#L91) | OS と CPU 別のアーカイブを作り、SHA-256 とファイル名を出力する。 |
+| `main` [L110](../../scripts/package.py#L110) | 作成対象を選び、配布先の識別名と実行ファイルの組を確認する。 |
 
 <a name="fn-mod-1"></a>
 

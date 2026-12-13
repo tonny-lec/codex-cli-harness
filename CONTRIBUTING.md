@@ -52,6 +52,32 @@ cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
 
 この例は依存キャッシュとクローンの `target/` を共有します。未確認のコードを安全に実行するための隔離環境ではありません。手順の終了後は表示された一時ディレクトリを確認し、不要になった試験用ホームを片付けます。
 
+<a name="distribution"></a>
+
+## プラグインと配布物を確認する
+
+Git、Python 3.9 以降、Codex CLI 0.177.4 で試験できます。手元の CPU 向けにビルドし、リポジトリのルートから実行します。プロジェクトの作業ツリーにある現在のファイルが対象です。
+
+```bash
+cargo build --release --locked --offline
+python3 -B tests/plugin_install.py target/release/codex-harness
+```
+
+[導入試験](tests/plugin_install.py) は一時的な Git リポジトリとホームを作ります。モデルの利用や普段の設定の変更はありません。配布先を実際に更新する操作もありません。[試験ごとの期待値](docs/ja/tests.md#install-tests)を確認できます。
+
+### 配布元と配布ファイルの対応
+
+| ファイル・場所 | 確認すること |
+| --- | --- |
+| [Distribution](.github/workflows/distribution.yml) | 標準ランナーで対象ごとにテストし、成功したビルドのアーカイブだけを出力する。権限はリポジトリの読み取りのみ。公式アクションはコミット ID で、試験用 Codex CLI は版と SHA-256 で固定する。 |
+| [`scripts/package.py`](scripts/package.py) の `archive` | `darwin-arm64`、`darwin-x86_64`、`linux-arm64`、`linux-x86_64` それぞれの実行ファイル、[LICENSE](LICENSE)、[第三者表示](THIRD_PARTY_NOTICES.txt) を格納する。ファイル名と SHA-256 を照合する。 |
+| 同スクリプトの `plugin` | 引数は新規の出力先と、1 つ以上の `対象名=実行ファイル`。検証済みの実行ファイル、[起動コマンド](packaging/harness)、フック、ポリシー、Git 管理下のスキルとひな型、ライセンスを集める。 |
+| `dist/v0.2.0` | プラグインを `harness/` にだけ置く。中身を生成したソースのコミット、CI の実行番号、4 種の実行ファイルが配布アーカイブと一致することを確認する。 |
+| [`marketplace.json`](.agents/plugins/marketplace.json) | `python3 -B scripts/package.py catalog <配布コミットの完全な ID>` の出力と一致すること。バイナリを含む配布ブランチと、利用者が登録する既定ブランチは別である。 |
+| [Homebrew](Formula/codex-cli-harness.rb) | 版、OS、CPU、アーカイブの名前、SHA-256 が [Releases](https://github.com/tonny-lec/codex-cli-harness/releases) と一致すること。公開後は既定ブランチで Distribution の手動実行を選ぶと、macOS の 2 種の標準ランナーで実際の tap を試験できる。 |
+
+配布に使う版では、作業ツリーが対象のコミットと一致することを確認します。依存関係が変わったらライセンスやソースの案内も見直します。公開済みのタグや配布物は上書きせず、修正には新しい版を使います。
+
 ## 変更を提案する
 
 1. 変更する振る舞いや資料の範囲を Issue で共有します。自分のフォークまたは書き込み権限のあるリポジトリで作業ブランチを作ります。

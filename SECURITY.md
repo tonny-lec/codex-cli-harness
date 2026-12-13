@@ -12,6 +12,8 @@ Please keep vulnerability details, private configuration, and credentials out of
 
 | 場所 | 実行前に確認すること |
 | --- | --- |
+| [プラグインの登録](.agents/plugins/marketplace.json) | 登録するリポジトリ、配布ブランチと固定されたコミット、[起動用スクリプト](packaging/harness)を確認してください。プラグインには 4 種のビルド済み本体が含まれます。信頼の設定は手動です。 |
+| [補助ツール](docs/ja/install.md#download) | 配布元と SHA-256 を確認してください。同じ配布元のハッシュだけで配布元自体の正当性は判断できません。対話式の退避には個人設定が含まれます。 |
 | [導入スクリプト](scripts/install.sh) | ビルド、実行ファイルの配置、設定の統合、リンクの置き換えが行われます。[退避と復元](docs/ja/install.md)を先に確認してください。 |
 | [フック定義](codex/hooks.json) | [Codex のフック管理](https://developers.openai.com/codex/hooks/)で実行先を確認してください。リンク先や同じ名前のバイナリを更新した場合は実体も確認します。 |
 | [Stop](docs/ja/stop.md) | 条件を満たすとプロジェクトの検証スクリプトを起動します。初めて開くプロジェクトでは、そのスクリプトから実行されるビルド手順や依存コードも確認してください。 |
@@ -21,6 +23,7 @@ Please keep vulnerability details, private configuration, and credentials out of
 ## 共有前に除くもの
 
 - 個人の `config.toml`、認証ファイル、バックアップ、会話の記録、`sync-config --dry-run` の全文。
+- `harness-setup/before-*.toml` と `harness-plugin/` の個人設定・記録。これらはプラグインの解除後にも残ります。
 - `state/` や `telemetry/` の生データ。セッション識別子、端末のパス、プロジェクト名やブランチを推測できる情報が含まれることがあります。
 - テスト出力、端末のスクリーンショット、診断結果のうち、ユーザー名、非公開の URL、機密値や実データが分かる部分。
 

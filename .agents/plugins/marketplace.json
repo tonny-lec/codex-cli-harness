@@ -1,0 +1,23 @@
+{
+  "name": "codex-cli-harness",
+  "interface": {
+    "displayName": "Codex CLI Harness"
+  },
+  "plugins": [
+    {
+      "name": "harness",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/tonny-lec/codex-cli-harness.git",
+        "path": "./harness",
+        "ref": "dist/v0.2.0",
+        "sha": "65bcae2000a446deb725cb850bef281451304e92"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

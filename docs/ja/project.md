@@ -4,6 +4,8 @@
 
 # 06　プロジェクトの検証設定
 
+**検査の候補だけを知りたいとき**　プロジェクトのルートで Codex に `$harness:project-init 検査候補だけを提示してください。ファイルの変更や検査の実行は不要です。` と依頼します。ターミナルからは補助ツールの [`codex-harness suggest`](cli.md#suggest) を使えます。以下の `scripts/scaffold.sh` はスキルに含まれます。プラグインではスキルが配置場所を解決するため、ソースのクローンは不要です。
+
 [実際のコマンドで試す](tutorial.md) · [展開元のひな型](../../templates/project-codex/) · [生成スクリプト](../../codex/skills/project-init/scripts/scaffold.sh)
 
 - [起動する場所と、調べる場所](#layout)

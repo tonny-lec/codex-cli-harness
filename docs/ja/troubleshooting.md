@@ -10,7 +10,21 @@
 
 ## 導入と起動
 
-標準の場所に導入した場合は次のコマンドを順に実行します。出力にはローカルのパスなどが含まれます。
+### プラグインを使う場合
+
+| 症状 | 確認すること |
+| --- | --- |
+| `plugin` が見つからない | `codex --version` と `codex plugin --help` を確認。動作確認に使った版は 0.177.4。複数の CLI があるなら `command -v codex` で呼び出し先を調べる。 |
+| 最初のコマンドで止まる | `git --version` と GitHub への接続を確認。`codex plugin marketplace list` で既存登録の場所を確かめる。同名の別の配布元を削除しない。 |
+| 追加に失敗した | 登録済みの配布元が正しいことを確認してから [更新手順](install.md#update) を試す。中止するなら今回追加した項目だけを [解除](install.md#remove) する。 |
+| `codex-harness` が見つからない | プラグインは同梱した本体を内部から呼ぶ。ターミナルで `status` などを使いたい場合は [補助ツール](install.md#brew) を導入する。 |
+| スキルが出ない | 新しいセッションを開く。`/plugins` で有効性を確認し、`$harness:project-init` のように接頭辞を付ける。 |
+| 信頼したのに実行できない | `uname -s`、`uname -m`、Linux なら `getconf GNU_LIBC_VERSION` を確認。[配布対象](install.md#download) と照合する。OS の実行制限や同名のリンクがある場合は、安全を確認してから対処する。 |
+| フックが二度動く | `/hooks` で従来のフックとプラグインの両方がないか調べ、[移行手順](install.md#migrate) で整理する。 |
+
+### 一括導入を使う場合
+
+標準の場所に一括導入した場合は次のコマンドを順に実行します。出力にはローカルのパスなどが含まれます。
 
 ```bash
 "$HOME/.local/bin/codex-harness" validate --strict
@@ -70,6 +84,8 @@
 <a name="records"></a>
 
 ## 実行したのに記録を読めない
+
+プラグインは [専用の保存先](telemetry.md#plugin-data) を確認します。一括導入なら次のコマンドを使います。
 
 ```bash
 "$HOME/.local/bin/codex-harness" telemetry summary --days 7 --json

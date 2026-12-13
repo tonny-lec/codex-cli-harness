@@ -4,12 +4,16 @@
 
 「ハーネス」は、Codex CLI に組み合わせる作業の指示、ツールの実行を点検するプログラム、プロジェクトの検証手順を指します。このガイドから、設定ファイル、判定を行う Rust の関数、実際のテストへ進めます。
 
+初めて使う方は [2 コマンドで導入](install.md#plugin) へ進んでください。普段の設定を変えずに登録を確かめる [試用手順](install.md#sandbox) もあります。
+
 ## やりたいことから探す
 
 | やりたいこと | 最初に開くページ | 分かること |
 | --- | --- | --- |
-| 普段の設定を変えずに試す | [2 件の入力を判定する](../../README.md) | 操作が許可された場合と、拒否された場合の見分け方 |
+| 普段の設定を変えずに試す | [2 件の入力を判定する](../../README.md#sample) | 操作が許可された場合と、拒否された場合の見分け方 |
 | 失敗するテストを直してみる | [検証チュートリアル](tutorial.md) | 未設定・失敗・合格の違いと、ログの見方 |
+| 検査候補を知りたい | [検査の選び方](cli.md#suggest) | Node.js、Rust、Go、Python で候補にする条件 |
+| 登録を見直したい | [更新](install.md#update)・[解除](install.md#remove) | 配布元、補助ツール、プロジェクトの設定を分けて扱う方法 |
 | 自分の端末で使う | [導入・更新・復元](install.md) | 必要なツール、変更箇所、退避、フックの確認 |
 | 作業中の疑問を解決する | [トラブルシューティング](troubleshooting.md) | 症状ごとの確認順、終了理由、実行先の誤り |
 | 別のフォルダーで作業する | [ブランチの判定例](hooks.md#workdir) | ツールの実行場所と応答終了時の検証先の違い |
@@ -28,9 +32,9 @@
 | 06 | [プロジェクトの検証設定](project.md) | [通常配置と入れ子](project.md#layout) · [どこを検査するか](project.md#marker) · [終了値](project.md#contract) |
 | 07 | [Stop の判定と理由コード](stop.md) | [実行前](stop.md#reason1) · [実施の可否](stop.md#reason2) · [実行後](stop.md#reason3) |
 | 08 | [状態と記録の読み方](telemetry.md) | [伏せ字の範囲](telemetry.md#redact) · [集計](telemetry.md#summary) · [検証結果の 5 分類](telemetry.md#outcome) |
-| 09 | [CLI の管理コマンド](cli.md) | [診断](cli.md#doctor) · [設定の同期](cli.md#sync) · [Git 作業ツリー](cli.md#wtcreate) |
-| 10 | [テストと入力例](tests.md) | [Rust の試験](tests.md#tests1) · [編集と Git の回帰テスト](tests.md#guard-cases) · [規則評価](tests.md#rulecase1) · [入力データ](tests.md#fixture1) |
-| 11 | [関数から実装を探す](implementation.md) | [コマンドの入口](implementation.md#fn-dispatch) · [検査の実行](implementation.md#fn-verify-1) |
+| 09 | [CLI の管理コマンド](cli.md) | [プラグイン管理](cli.md#setup) · [一括導入の診断](cli.md#doctor) · [設定の同期](cli.md#sync) · [Git 作業ツリー](cli.md#wtcreate) |
+| 10 | [テストと入力例](tests.md) | [プラグインの導入試験](tests.md#install-tests) · [Rust の試験](tests.md#tests1) · [編集と Git の回帰テスト](tests.md#guard-cases) · [規則評価](tests.md#rulecase1) · [入力データ](tests.md#fixture1) |
+| 11 | [関数から実装を探す](implementation.md) | [導入の処理](implementation.md#fn-install) · [コマンドの入口](implementation.md#fn-dispatch) · [検査の実行](implementation.md#fn-verify-1) |
 | 12 | [設計・開発の理論索引](theories.md) | [要求工学](theories.md#requirements-engineering) · [設計](theories.md#architecture-design) · [テスト](theories.md#testing-and-acceptance) など 9 工程 |
 | 13 | [英日用語集](glossary.md) | [基本用語](glossary.md#words-basic) · [Git](glossary.md#words-git) · [ログ](glossary.md#words-log) |
 

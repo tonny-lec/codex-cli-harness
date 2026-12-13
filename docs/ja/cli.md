@@ -6,7 +6,9 @@
 
 [CLI の引数定義](../../crates/codex-harness/src/cli.rs) · [導入と復元](install.md) · [問題の切り分け](troubleshooting.md)
 
-- [6 系統のコマンドを区別する](#commands)
+- [10 個のコマンドを区別する](#commands)
+- [導入と解除の確認順](#setup)
+- [検査候補の選び方](#suggest)
 - [validate が確認するファイル](#validate)
 - [役・スキルと厳格検査](#strict)
 - [doctor で端末を点検する](#doctor)
@@ -21,25 +23,64 @@
 
 <a name="commands"></a>
 
-## 6 系統のコマンドを区別する
+## 10 個のコマンドを区別する
 
-`codex` は対話や実行を担う CLI、`codex-harness` はこのリポジトリが提供する補助プログラムです。下の最初の列は後者に続ける引数です。
+`codex` は対話や実行を担う CLI、`codex-harness` はこのリポジトリが提供する補助プログラムです。下の最初の列は後者に続ける引数です。プラグインを入れただけでは `codex-harness` は PATH に追加されません。ターミナルで使う場合は [補助ツールを導入](install.md#brew) します。
 
 | 項目 | どう読むか |
 | --- | --- |
-| `hook <event>` [L22](../../crates/codex-harness/src/cli.rs#L22) | 標準入力の JSON でフックを一つ実行。状態・記録の更新、通知、整形や検査の実行も起こりうる。 |
-| `worktree` [L24](../../crates/codex-harness/src/cli.rs#L24) | Git 作業場所を分ける。`create` は作成、`list` は一覧、`clean` は削除操作。 |
-| `validate` [L26](../../crates/codex-harness/src/cli.rs#L26) | 設定ファイルや参照先を点検。`--strict` はインストール済みの Codex 本体による診断も呼ぶ。 |
-| `doctor` [L28](../../crates/codex-harness/src/cli.rs#L28) | 端末のツール、実行権、リンク、保存先を診断。`--json` は機械向け表示。`--notify-test` は実際にテスト通知を送る。 |
-| `telemetry summary` [L30](../../crates/codex-harness/src/cli.rs#L30) | 月別の記録を集計。`--days N` は遡る日数、`--json` は機械向け表示。 |
-| `sync-config` [L32](../../crates/codex-harness/src/cli.rs#L32) | 基準設定を個人の設定へ統合する。確認用の指定を付けない通常実行では設定が変わりうる。 |
+| `setup` [L22](../../crates/codex-harness/src/cli.rs#L22) | 日本語で内容を確認し、Codex にプラグインを追加する。 |
+| `uninstall` [L24](../../crates/codex-harness/src/cli.rs#L24) | プラグイン登録を解除する。補助ツール、退避、個人データ、プロジェクトの変更は残る。 |
+| `status` [L26](../../crates/codex-harness/src/cli.rs#L26) | 登録の有効性、次に確認する項目と現在地の検証設定を表示。実際の信頼状態は `/hooks` で確認する。 |
+| `suggest` [L28](../../crates/codex-harness/src/cli.rs#L28) | 今いる場所で使えそうな検査名を、プロジェクトのコードを動かさずに表示する。 |
+| `hook <event>` [L30](../../crates/codex-harness/src/cli.rs#L30) | 標準入力の JSON でフックを一つ実行。状態・記録の更新、通知、整形や検査の実行も起こりうる。 |
+| `worktree` [L32](../../crates/codex-harness/src/cli.rs#L32) | Git 作業場所を分ける。`create` は作成、`list` は一覧、`clean` は削除操作。 |
+| `validate` [L34](../../crates/codex-harness/src/cli.rs#L34) | 設定ファイルや参照先を点検。`--strict` はインストール済みの Codex 本体による診断も呼ぶ。 |
+| `doctor` [L36](../../crates/codex-harness/src/cli.rs#L36) | 端末のツール、実行権、リンク、保存先を診断。`--json` は機械向け表示。`--notify-test` は実際にテスト通知を送る。 |
+| `telemetry summary` [L38](../../crates/codex-harness/src/cli.rs#L38) | 月別の記録を集計。`--days N` は遡る日数、`--json` は機械向け表示。 |
+| `sync-config` [L40](../../crates/codex-harness/src/cli.rs#L40) | 基準設定を個人の設定へ統合する。確認用の指定を付けない通常実行では設定が変わりうる。 |
 | 共通の指定 [L10](../../crates/codex-harness/src/cli.rs#L10) | `--codex-home DIR` で扱う設定の場所を指定。`--help` で引数を確認。`--version` はハーネスのパッケージ版を表示する。 |
 
 フック内部で予期しない停止が起きた場合、メイン処理は送信前と実行前で終了 2、他のフックで終了 1 を返します。設定読込失敗とは区別します。
 
-**原文**　[`cli.rs`](../../crates/codex-harness/src/cli.rs) · [`main.rs L7`](../../crates/codex-harness/src/main.rs#L7) · [`lib.rs L15`](../../crates/codex-harness/src/lib.rs#L15)
+**原文**　[`cli.rs`](../../crates/codex-harness/src/cli.rs) · [`main.rs L9`](../../crates/codex-harness/src/main.rs#L9) · [`lib.rs L15`](../../crates/codex-harness/src/lib.rs#L15)
 
 [この章の先頭へ](#chapter)
+
+<a name="setup"></a>
+
+## 導入と解除の確認順
+
+[`setup` と `uninstall`](../../crates/codex-harness/src/onboarding/mod.rs) は同じ確認手順を使います。`--dry-run` は予定の表示だけ、`--yes` は確認入力の省略です。両方を同時には指定できません。
+
+| 段階 | 動作 |
+| --- | --- |
+| 設定の確認 | `config.toml` がリンク、不正な TOML、4 MiB 超の場合は停止する。同名の別の配布元や無効化された同名の設定を勝手に書き換えない。 |
+| 重複の確認 | 追加時に `hooks.json` と `config.toml` から従来のコマンド `codex-harness hook ` を探す。別表記のコマンドも含め、最終的には `/hooks` で確かめる。 |
+| 確認入力 | `y`、`yes`、`はい` で続行。空行や入力の終了なら中止。入力待ちの間に設定が変わったら停止する。 |
+| 退避 | 元の設定があれば `harness-setup/before-*.toml` に保存。ディレクトリは本人専用、ファイルは `600`。退避のみ残る場合がある。 |
+| 登録 | Codex が実際に認識した配布元を調べる。配布元が未登録なら追加し、URL、フォルダー、40 桁のコミット指定を検査してからプラグインを追加する。 |
+| 確認と復旧 | `codex plugin list` の結果から有効な登録を確認する。途中で失敗したら、追加に成功した項目を Codex のコマンドで解除する。復旧エラーは手動確認を案内する。 |
+| 解除 | プラグインを削除。`marketplace-owned` に追加記録があり、同じ配布元に他のプラグイン設定がないときだけ配布元も削除する。 |
+
+[呼び出し処理](../../crates/codex-harness/src/onboarding/client.rs) は 1 回あたり 120 秒を上限にします。出力の読み取りは 1 MiB までです。個人設定や Git の診断出力はそのまま転送しません。登録の成功は終了値 `0`、取り消しや導入失敗は `1` です。`status` は有効な登録を確認できない場合に `1` になります。
+
+<a name="suggest"></a>
+
+## 検査候補の選び方
+
+[`suggest`](../../crates/codex-harness/src/onboarding/suggest.rs) は現在のフォルダーだけを読みます。親フォルダーや別の開発先は検索しません。外側から検証する構成では、開発先に移動して候補を確認します。
+
+| 手がかり | 表示する候補 |
+| --- | --- |
+| `package.json` | `scripts` にある `lint`、`typecheck`、`test`、`build` をこの順で探す。空の処理や `no test specified` を含む処理は除く。処理本文は表示しない。 |
+| ロックファイル | `pnpm-lock.yaml`、`yarn.lock`、`bun.lock` または `bun.lockb` の順に確認する。どれもなければ npm。例は `pnpm run test`。 |
+| `Cargo.toml` | `cargo test --workspace` と `cargo build --workspace`。 |
+| `go.mod` | `go test ./...`。 |
+| `pytest.ini`、`pytest.toml`、または `[tool.pytest` を含む `pyproject.toml` | `python3 -m pytest`。 |
+| `.codex/verify.sh` | 存在しない、リンク、現行または旧ひな型、その他の既存ファイルを区別。外側の目印 `.codex-harness-profile` があれば先に知らせる。 |
+
+通常ファイルだけを候補にし、本文を読む場合は 1 MiB が上限です。候補がなくても表示処理の終了値は `0`。どの候補も未実行なので、[プロジェクトの確認手順](project.md) と CI に照らして選びます。
 
 <a name="validate"></a>
 
@@ -116,7 +157,7 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| `--base FILE` [L148](../../crates/codex-harness/src/cli.rs#L148) | 必須。取り込む基準ファイル。このリポジトリでは `codex/config.base.toml`。 |
+| `--base FILE` [L156](../../crates/codex-harness/src/cli.rs#L156) | 必須。取り込む基準ファイル。このリポジトリでは `codex/config.base.toml`。 |
 | `--target FILE` [L216](../../crates/codex-harness/src/sync_config.rs#L216) | 反映先。省略時は設定ルートの `config.toml`。空なら空の表として扱い、不正な TOML や壊れたリンクはエラー。 |
 | `--check` [L221](../../crates/codex-harness/src/sync_config.rs#L221) | 書き込まない。既存の通常ファイルに基準の全項目が同じ値で入っていれば 0。欠落、値の違い、リンク、読込失敗などは 1。両方指定したときは表示より確認を優先。 |
 | `--dry-run` [L238](../../crates/codex-harness/src/sync_config.rs#L238) | 書き込まず統合後の全文を表示。端末固有の設定も含みうるため出力をそのまま共有しない。 |
@@ -190,7 +231,7 @@ Git の worktree は履歴を共有しながら、ブランチごとに別の作
 
 作業場所は分かれますが、アクセス権や外部サービスまで分離されるわけではありません。アプリや案件に別の配置規約がある場合はそちらも確かめます。
 
-**原文**　[`cli.rs L80`](../../crates/codex-harness/src/cli.rs#L80) · [`worktree.rs L378`](../../crates/codex-harness/src/worktree.rs#L378)
+**原文**　[`cli.rs L88`](../../crates/codex-harness/src/cli.rs#L88) · [`worktree.rs L378`](../../crates/codex-harness/src/worktree.rs#L378)
 
 [この章の先頭へ](#chapter)
 
@@ -268,7 +309,7 @@ GitHub に用意された入力欄を日本語にすると次の意味です。�
 
 | 項目 | どう読むか |
 | --- | --- |
-| [パッケージ](../../crates/codex-harness/Cargo.toml) | `codex-harness 0.1.0`、Rust の版指定は `1.85`、エディションは `2021`。同じパッケージ版でも中身は変わるのでコミットも確認する。 |
+| [パッケージ](../../crates/codex-harness/Cargo.toml) | `codex-harness 0.2.0`、Rust の版指定は `1.85`、エディションは `2021`。同じパッケージ版でも中身は変わるのでコミットも確認する。 |
 | `chrono` | 時刻と期間の計算。既定機能を外し、時計と標準ライブラリの機能を使う。 |
 | `clap` ／ `dirs` | コマンドの引数、サブコマンドの解析と、利用者のホームディレクトリの取得。 |
 | `globset` ／ `regex` | ファイルパスのパターン照合と、文字列の正規表現による点検や置換。 |

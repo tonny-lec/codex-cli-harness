@@ -2,7 +2,42 @@
 
 [日本語](README.md) · [Japanese documentation](docs/ja/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-A community project for Codex CLI. It combines a Rust command-line tool with seven lifecycle hooks, twelve skills, five profiles and project-specific checks. It is independent of OpenAI.
+A community plugin for Codex CLI with seven hooks and twelve skills. It checks file targets and Git operations, runs project checks and records verification outcomes locally. It is independent of OpenAI.
+
+## Quick start
+
+Use Git, Bash and a Codex CLI with `codex plugin` on macOS or Linux with glibc 2.34+ (arm64 or x86_64). We tested Codex CLI 0.177.4. If you use the older `scripts/install.sh` installation, review [migration](docs/ja/install.md#migrate) first to avoid duplicate hooks.
+
+```bash
+codex plugin marketplace add tonny-lec/codex-cli-harness
+codex plugin add harness@codex-cli-harness
+```
+
+Open a new Codex session, run `/hooks` and review the seven commands before trusting them. The Stop hook can execute a project's verification script. Inspect that script and what it calls before enabling it.
+
+In the project, send this message to Codex.
+
+> $harness:project-init Find the project's test commands and suggest a fast check and a full check. Wait before making changes.
+
+Review the commands, then ask Codex to configure them and demonstrate both a failing and a passing case. The bundled template exits with `78` until configured.
+
+Codex records the marketplace and plugin registration. Your model, reasoning effort, permissions, credentials and existing instructions stay in place. Plugin data lives in `$CODEX_HOME/harness-plugin/` (normally `~/.codex/harness-plugin/`). The plugin includes the executables. You do not need Rust or a local clone.
+
+To uninstall, run `codex plugin remove harness@codex-cli-harness`. If you no longer use the marketplace, run `codex plugin marketplace remove codex-cli-harness`. User data and project changes remain.
+
+### Optional command-line tool
+
+For an interactive installer in Japanese, backups, status and suggestions, install the [v0.2.0 CLI](https://github.com/tonny-lec/codex-cli-harness/releases/tag/v0.2.0) or use Homebrew.
+
+```bash
+brew tap tonny-lec/harness https://github.com/tonny-lec/codex-cli-harness
+brew install tonny-lec/harness/codex-cli-harness
+codex-harness setup --dry-run
+```
+
+Run `codex-harness setup` to apply the preview. If you already installed the plugin, use `codex-harness status`. Run `codex-harness suggest` in a project to see candidate checks without executing scripts. [Update and removal guide](docs/ja/install.md#update)
+
+## How to read results
 
 When a task ends, the harness records two separate facts. **Can the turn finish? Did verification pass?** For example, a clean checkout can release the turn with `allow` while recording `not_run`. A failed test can trigger `block` and record `failed`. The [Stop reference](docs/ja/stop.md) covers the full decision process.
 
@@ -36,7 +71,9 @@ cargo build --release --locked --target-dir target
 
 Expect one allowed status query and one blocked attempt to stage all files. The second fixture should print `blocked` and return exit code `2`. The summary should contain `GIT_ADD_ALL: 1`.
 
-## Before you install
+## Optional full installation from source
+
+This method also installs five profiles, global instructions and rules. Use only one installation method at a time.
 
 1. Inspect [the installer](scripts/install.sh), [the base configuration](codex/config.base.toml), [the hook commands](codex/hooks.json) and [the policy](codex/harness-policy.toml). Select a model available to your account. Review the named profiles too.
 2. Try the [temporary home walkthrough](docs/ja/install.md#trial) first. The normal installer replaces `~/.local/bin/codex-harness`, merges settings into `~/.codex/config.toml` and links configuration and skills to your checkout. Keep the checkout in place. Back up your configuration and any existing binary before installing.
@@ -56,4 +93,4 @@ Expect one allowed status query and one blocked attempt to stage all files. The 
 
 ## License
 
-Original code and documentation are provided under the [MIT License](LICENSE). The included [Open Knowledge Format v0.2 specification](codex/skills/engineering-theories/references/okf/SPEC.md) retains its [Apache License 2.0](codex/skills/engineering-theories/references/okf/LICENSE.md). [Upstream revision](https://github.com/open-knowledge-format/open-knowledge-format/tree/ad30107c31c06aec8a7d5636e0d1058118604e6f).
+The executable packages include [third-party notices](THIRD_PARTY_NOTICES.txt). Original code and documentation are provided under the [MIT License](LICENSE). The included [Open Knowledge Format v0.2 specification](codex/skills/engineering-theories/references/okf/SPEC.md) retains its [Apache License 2.0](codex/skills/engineering-theories/references/okf/LICENSE.md). [Upstream revision](https://github.com/open-knowledge-format/open-knowledge-format/tree/ad30107c31c06aec8a7d5636e0d1058118604e6f).

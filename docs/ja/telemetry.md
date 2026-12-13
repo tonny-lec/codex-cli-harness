@@ -4,7 +4,19 @@
 
 # 08　状態と記録の読み方
 
-`codex-harness telemetry summary --days 7 --json` で直近 7 日の集計を確認できます。共有する前に [含まれる情報](../../SECURITY.md) を確認してください。
+<a name="plugin-data"></a>
+
+## 自分の導入方法に合う記録を読む
+
+プラグインでは Codex に `$harness:harness-reflect 直近 7 日の記録を集計してください。変更はしないでください。` と送れます。スキルは同梱の [集計スクリプト](../../codex/skills/harness-reflect/scripts/summarize.sh) を使います。
+
+[補助ツール](install.md#brew) で同じ記録を集計するには、専用の保存先を指定します。
+
+```bash
+codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetry summary --days 7 --json
+```
+
+一括導入の場合は `codex-harness telemetry summary --days 7 --json` で確認できます。以下の表の `<CODEX_HOME>` は一括導入での設定ルートです。プラグインではその下の `harness-plugin/` に読み替えます。共有する前に [含まれる情報](../../SECURITY.md) を確認してください。
 
 - [会話の間だけ使う状態](#state)
 - [一回の処理が残す 1 行](#log)

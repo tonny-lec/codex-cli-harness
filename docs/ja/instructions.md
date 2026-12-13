@@ -4,6 +4,8 @@
 
 # 03　常設指示と 4 つの担当役
 
+この章は [一括導入](install.md#full) の共通指示と担当役を説明します。プラグインを追加しただけなら既存の指示や担当役が引き続き使われます。[スキルの呼び方](skills.md) は次章です。
+
 [配布する AGENTS.md](../../codex/AGENTS.md) · [公式の読み込み順序](https://developers.openai.com/codex/guides/agents-md/)
 
 - [調べる範囲と、質問の受け取り方](#judgment)
