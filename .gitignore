@@ -1,0 +1,6 @@
+/target/
+.DS_Store
+codex/tmp/
+codex/config.toml
+.worktrees/
+.work/
