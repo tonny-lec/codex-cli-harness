@@ -12,7 +12,8 @@ use std::time::Instant;
 /// Handle `PreToolUse`: fail-closed if policy fails to load, and enforce protected paths,
 /// git guards, and dangerous shell operator / command patterns.
 pub fn handle(input: &HookInput, codex_home: &Path, started: Instant) -> HookOutput {
-    let git_ctx = GitContext::for_tool(&input.cwd);
+    let cwd = input.tool_cwd();
+    let git_ctx = GitContext::for_tool(&cwd);
     let tool = input.tool_name();
     let cmd_head = input.command_head();
 
@@ -60,7 +61,7 @@ pub fn handle(input: &HookInput, codex_home: &Path, started: Instant) -> HookOut
 
     // 2. Shell command inspection (protected path arguments, git guards, dangerous patterns).
     if let Some(cmd) = input.command() {
-        if let Some((reason_code, message)) = inspect_command(&cmd, &input.cwd, &policy) {
+        if let Some((reason_code, message)) = inspect_command(&cmd, &cwd, &policy) {
             let safe_msg = redact::redact_text(&message, &policy.secrets.regexes);
             return block_and_log(
                 codex_home,
@@ -234,13 +235,13 @@ fn inspect_git_command(
         let arg = args[i].as_str();
         if arg == "-C" {
             if let Some(dir) = args.get(i + 1) {
-                effective_cwd = base_cwd.join(dir);
+                effective_cwd.push(dir);
                 i += 2;
                 continue;
             }
         } else if let Some(dir) = arg.strip_prefix("-C") {
             if !dir.is_empty() {
-                effective_cwd = base_cwd.join(dir);
+                effective_cwd.push(dir);
                 i += 1;
                 continue;
             }

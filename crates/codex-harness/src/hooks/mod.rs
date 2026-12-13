@@ -298,6 +298,15 @@ impl HookInput {
             if let Some(patch) = first_string(&ti, &["patch", "diff", "input"]) {
                 extract_patch_paths(&patch, &mut out);
             }
+            if self
+                .tool_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("apply_patch"))
+            {
+                // A patch may arrive verbatim or in the command field of a tool call.
+                if let Some(patch) = ti.as_str().or_else(|| ti.get("command")?.as_str()) {
+                    extract_patch_paths(patch, &mut out);
+                }
+            }
         }
         if let Some(patch) = first_string(&self.raw, &["patch", "diff"]) {
             extract_patch_paths(&patch, &mut out);
@@ -407,6 +416,22 @@ impl HookInput {
             }
         }
         false
+    }
+
+    /// Resolve a shell tool's workdir without changing the session's verification root.
+    fn tool_cwd(&self) -> PathBuf {
+        if self
+            .tool_name()
+            .is_some_and(|name| !is_shell_tool_name(&name))
+        {
+            return self.cwd.clone();
+        }
+        self.tool_input_value()
+            .as_ref()
+            .and_then(|args| args.get("workdir"))
+            .and_then(Value::as_str)
+            .filter(|dir| !dir.is_empty())
+            .map_or_else(|| self.cwd.clone(), |dir| self.cwd.join(dir))
     }
 }
 

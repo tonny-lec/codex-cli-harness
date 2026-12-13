@@ -1426,3 +1426,155 @@ fn command_arguments_and_source_lines_do_not_enter_diagnostics() {
     let state = fs::read_to_string(SessionState::state_path(home.path(), "privacy-test")).unwrap();
     assert!(!state.contains(marker));
 }
+
+#[test]
+fn pre_tool_use_checks_patch_targets_in_string_and_object_inputs() {
+    use serde_json::json;
+
+    let home = TempDir::new().unwrap();
+    let repo = TempDir::new().unwrap();
+    write_default_policy(home.path());
+    let mut policy = codex_harness::policy::Policy::load(home.path()).unwrap();
+    policy
+        .protected_paths
+        .blocked_globs
+        .push("**/restricted-demo.txt".into());
+    fs::write(
+        home.path().join("harness-policy.toml"),
+        toml::to_string(&policy).unwrap(),
+    )
+    .unwrap();
+
+    let check = |tool: &str, args: Value| {
+        let payload = json!({"cwd":repo.path(), "tool_name":tool, "tool_input":args});
+        run_hook_with_input(HookEvent::PreToolUse, home.path(), &payload.to_string())
+    };
+    for header in [
+        "*** Add File: restricted-demo.txt",
+        "*** Update File: folder with spaces/restricted-demo.txt",
+        "*** Delete File: restricted-demo.txt",
+        "*** Update File: ordinary.txt\n*** Move to: restricted-demo.txt",
+    ] {
+        let patch = format!("*** Begin Patch\n{header}\n*** End Patch\n");
+        for input in [
+            json!(patch),
+            json!({"patch":patch}),
+            json!({"command":patch}),
+        ] {
+            let out = check("apply_patch", input);
+            assert_eq!(out.exit_code, 2, "{header}");
+            assert!(out.stderr.unwrap().contains("restricted-demo.txt"));
+        }
+    }
+    let safe = "*** Begin Patch\n*** Add File: ordinary.txt\n+ok\n*** End Patch\n";
+    assert_eq!(check("apply_patch", json!(safe)).exit_code, 0);
+    assert_eq!(check("apply_patch", json!({"command":safe})).exit_code, 0);
+    assert_eq!(
+        check("Notes", json!("*** Add File: restricted-demo.txt")).exit_code,
+        0
+    );
+    assert!(!repo.path().join("ordinary.txt").exists());
+    assert_eq!(
+        read_all_telemetry(home.path())
+            .matches("PROTECTED_PATH")
+            .count(),
+        12
+    );
+}
+
+#[test]
+fn pre_tool_use_checks_the_execution_checkout_without_moving_the_session() {
+    use serde_json::json;
+
+    let home = TempDir::new().unwrap();
+    write_default_policy(home.path());
+    let session = init_git_repo("feat/session");
+    let target = session.path().join("other checkout");
+    run_git_ok(session.path(), &["init", "-b", "main", "other checkout"]);
+    fs::write(
+        session.path().join(".git/info/exclude"),
+        "/other checkout/\n",
+    )
+    .unwrap();
+    let args = json!({"cmd":"git commit -m example", "workdir":target});
+    let event = |cwd: &Path, input: Value| {
+        json!({"session_id":"locations", "cwd":cwd, "tool_name":"exec_command", "tool_input":input})
+            .to_string()
+    };
+    let request = event(session.path(), args.clone());
+    let run = |kind, input: &str| run_hook_with_input(kind, home.path(), input);
+    assert_eq!(run(HookEvent::SessionStart, &request).exit_code, 0);
+    assert_eq!(
+        SessionState::load(home.path(), "locations").unwrap().branch,
+        "feat/session"
+    );
+    for input in [
+        args.clone(),
+        json!(args.to_string()),
+        json!({"cmd":"git commit -m example", "workdir":"other checkout"}),
+    ] {
+        let out = run(HookEvent::PreToolUse, &event(session.path(), input));
+        assert_eq!(out.exit_code, 2);
+        assert!(out.stderr.unwrap().contains("main"));
+    }
+    let safe = event(
+        &target,
+        json!({"cmd":"git commit -m example", "workdir":".."}),
+    );
+    assert_eq!(run(HookEvent::PreToolUse, &safe).exit_code, 0);
+    let status = event(
+        session.path(),
+        json!({"cmd":"git status", "workdir":target}),
+    );
+    assert_eq!(run(HookEvent::PostToolUse, &status).exit_code, 0);
+    assert_eq!(run(HookEvent::Stop, &request).exit_code, 0);
+    let log = read_all_telemetry(home.path());
+    let entries: Vec<Value> = log
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    let first = |event: &str| entries.iter().find(|e| e["event"] == event).unwrap();
+    let start = first("SessionStart");
+    let post = first("PostToolUse");
+    let stop = first("Stop");
+    assert_ne!(start["repo"], post["repo"]);
+    assert_ne!(start["branch"], post["branch"]);
+    assert_eq!(stop["repo"], start["repo"]);
+    assert_eq!(stop["reason_code"], "CLEAN_TREE");
+    let before: Vec<_> = entries
+        .iter()
+        .filter(|e| e["event"] == "PreToolUse")
+        .collect();
+    assert_eq!(before.len(), 4);
+    for entry in before {
+        if entry["decision"] == "block" {
+            assert_eq!(entry["reason_code"], "PROTECTED_BRANCH_COMMIT");
+            assert_eq!(entry["repo"], post["repo"]);
+            assert_eq!(entry["branch"], post["branch"]);
+        } else {
+            assert_eq!(entry["decision"], "allow");
+            assert_eq!(entry["repo"], start["repo"]);
+        }
+    }
+}
+
+#[test]
+fn pre_tool_use_applies_git_directory_changes_in_order() {
+    let home = TempDir::new().unwrap();
+    write_default_policy(home.path());
+    let repo = init_git_repo("feat/session");
+    run_git_ok(repo.path(), &["init", "-b", "main", "area/project"]);
+    for (workdir, command) in [
+        ("area", "git -C project commit -m example"),
+        (".", "git -C area -C project commit -m example"),
+        (".", "git -Carea -Cproject commit -m example"),
+    ] {
+        let request = serde_json::json!({
+            "cwd":repo.path(), "tool_name":"exec_command",
+            "tool_input":{"cmd":command, "workdir":workdir}
+        });
+        let out = run_hook_with_input(HookEvent::PreToolUse, home.path(), &request.to_string());
+        assert_eq!(out.exit_code, 2, "{command}");
+        assert!(out.stderr.unwrap().contains("main"));
+    }
+}

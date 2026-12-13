@@ -16,6 +16,7 @@
 - [実行前の点検順序](#before)
 - [保護パスの 10 行](#protect)
 - [Git の 3 つの遮断条件](#gitguard)
+- [どのフォルダーのブランチを調べるか](#workdir)
 - [CLI が読む 7 件のコマンド規則](#rules)
 - [承認を求める通知の意味](#notify)
 - [ツール実行後の整形](#after)
@@ -78,14 +79,15 @@
 | 項目 | どう読むか |
 | --- | --- |
 | セッション [L144](../../crates/codex-harness/src/hooks/mod.rs#L144) | `session_id`、`sessionId`、`thread_id`、`threadId`、`conversation_id`、`id`。見つからなければ `unknown-session`。 |
-| 作業場所 [L157](../../crates/codex-harness/src/hooks/mod.rs#L157) | `cwd`、`working_directory`、`workdir`、`workspace`、`root`、`repo_root`。次は現在地、それも不明なら `.`。 |
+| 会話の作業場所 [L157](../../crates/codex-harness/src/hooks/mod.rs#L157) | 最上位の `cwd`、`working_directory`、`workdir`、`workspace`、`root`、`repo_root`。次は現在地、それも不明なら `.`。 |
+| コマンドの実行場所 [L422](../../crates/codex-harness/src/hooks/mod.rs#L422) | シェル系のツール、またはツール名がない場合は、引数の中の `workdir` を調べる。[指定方法と判定例](#workdir) |
 | ツール名 [L178](../../crates/codex-harness/src/hooks/mod.rs#L178) | `tool_name`、`toolName`、`recipient_name`、`name`。さらに `tool` の文字列、または内部の `name` か `tool_name`。 |
 | ツール引数 [L198](../../crates/codex-harness/src/hooks/mod.rs#L198) | `tool_input`、`input`、`arguments`、`args`、`params`、`parameters`。null は飛ばす。文字列が `{` で始まれば JSON として解釈を試みる。 |
-| 依頼文 [L310](../../crates/codex-harness/src/hooks/mod.rs#L310) | `prompt`、`user_prompt`、`message`、`text`、`content`、`input`。構造化された `message.content` は文字列、または配列内の `text` を改行で結合。 |
-| 会話記録 [L389](../../crates/codex-harness/src/hooks/mod.rs#L389) | `transcript_path` と `transcriptPath` のいずれか。前の回答の有無を補助的に確かめる。 |
-| 再入の印 [L393](../../crates/codex-harness/src/hooks/mod.rs#L393) | `stop_hook_active` と `stopHookActive`。真偽値、文字列の true・1・yes、0 以外の整数に対応。未指定は偽。 |
+| 依頼文 [L319](../../crates/codex-harness/src/hooks/mod.rs#L319) | `prompt`、`user_prompt`、`message`、`text`、`content`、`input`。構造化された `message.content` は文字列、または配列内の `text` を改行で結合。 |
+| 会話記録 [L398](../../crates/codex-harness/src/hooks/mod.rs#L398) | `transcript_path` と `transcriptPath` のいずれか。前の回答の有無を補助的に確かめる。 |
+| 再入の印 [L402](../../crates/codex-harness/src/hooks/mod.rs#L402) | `stop_hook_active` と `stopHookActive`。真偽値、文字列の true・1・yes、0 以外の整数に対応。未指定は偽。 |
 
-**原文**　[`mod.rs L129`](../../crates/codex-harness/src/hooks/mod.rs#L129) · [`mod.rs L423`](../../crates/codex-harness/src/hooks/mod.rs#L423)
+**原文**　[`mod.rs L129`](../../crates/codex-harness/src/hooks/mod.rs#L129) · [`mod.rs L448`](../../crates/codex-harness/src/hooks/mod.rs#L448)
 
 [この章の先頭へ](#chapter)
 
@@ -98,13 +100,17 @@
 | 項目 | どう読むか |
 | --- | --- |
 | コマンド [L227](../../crates/codex-harness/src/hooks/mod.rs#L227) | `command`、`cmd`、`shell_command`、`script` を調べる。引数内では `bash` も候補。`argv`、`args`、`command` の配列なら文字列要素を空白で連結。 |
-| 文字列の扱い [L413](../../crates/codex-harness/src/hooks/mod.rs#L413) | 引数が文字列のみなら、シェル系またはツール名不明のときコマンドとみなす。`sh`、`terminal`、名前に shell・bash・command を含むもの等が該当。 |
+| 文字列の扱い [L438](../../crates/codex-harness/src/hooks/mod.rs#L438) | 引数が文字列のみなら、シェル系またはツール名不明のときコマンドとみなす。`sh`、`terminal`、名前に shell・bash・command を含むもの等が該当。 |
 | 単一のパス [L282](../../crates/codex-harness/src/hooks/mod.rs#L282) | `file_path`、`path`、`target_file`、`target_path`、`filename`、`file`、`AbsolutePath`、`TargetFile`、`destination`、`source` を調べる。 |
-| 複数のパス [L436](../../crates/codex-harness/src/hooks/mod.rs#L436) | `paths`、`files`、`target_files` の配列、パッチの更新・追加・削除・移動先、差分の前後の名前も候補。出現順で重複を除く。 |
-| 編集内容 [L342](../../crates/codex-harness/src/hooks/mod.rs#L342) | 引数の `patch`、`diff`、`new_string`、`new_str`、`replacement`、`content`、`text`、`ReplacementContent`、`CodeContent` を集める。 |
-| 複数の編集 [L362](../../crates/codex-harness/src/hooks/mod.rs#L362) | `ReplacementChunks` 内の `ReplacementContent` と、最上位にある `patch`、`diff`、`content`、`new_string` も改行でつなぐ。 |
+| 複数のパス [L461](../../crates/codex-harness/src/hooks/mod.rs#L461) | `paths`、`files`、`target_files` の配列を調べる。集めた候補は出現順で重複を除く。 |
+| パッチの受け取り方 [L296](../../crates/codex-harness/src/hooks/mod.rs#L296) | 引数内の `patch`、`diff`、`input` と最上位の `patch`、`diff` を調べる。`apply_patch` では `tool_input` が文字列の場合と `tool_input.command` に本文が入る場合も読む。 |
+| パッチの対象 [L487](../../crates/codex-harness/src/hooks/mod.rs#L487) | `Add File` は追加先、`Update File` は更新対象、`Delete File` は削除対象、`Move to` は移動先。差分の `--- a/` と `+++ b/` に続く名前も調べる。 |
+| 編集内容 [L351](../../crates/codex-harness/src/hooks/mod.rs#L351) | 引数の `patch`、`diff`、`new_string`、`new_str`、`replacement`、`content`、`text`、`ReplacementContent`、`CodeContent` を集める。 |
+| 複数の編集 [L371](../../crates/codex-harness/src/hooks/mod.rs#L371) | `ReplacementChunks` 内の `ReplacementContent` と、最上位にある `patch`、`diff`、`content`、`new_string` も改行でつなぐ。 |
 
-**原文**　[`mod.rs L280`](../../crates/codex-harness/src/hooks/mod.rs#L280) · [`mod.rs L462`](../../crates/codex-harness/src/hooks/mod.rs#L462)
+たとえばファイルの名前を変えるときは、元の名前と移動先の両方を点検します。どちらかが[保護対象](#protect)なら、実行前に `PROTECTED_PATH` で止まります。[入力形式ごとの試験](tests.md#guard-cases)
+
+**原文**　[`mod.rs L280`](../../crates/codex-harness/src/hooks/mod.rs#L280) · [`mod.rs L487`](../../crates/codex-harness/src/hooks/mod.rs#L487)
 
 [この章の先頭へ](#chapter)
 
@@ -125,7 +131,7 @@
 
 `Stop` は応答の区切り、`SessionEnd` はセッションの終了。質問を続ける間は、同じセッションで複数の Stop が起こりえます。
 
-**原文**　[`session.rs`](../../crates/codex-harness/src/hooks/session.rs) · [`mod.rs L513`](../../crates/codex-harness/src/hooks/mod.rs#L513)
+**原文**　[`session.rs`](../../crates/codex-harness/src/hooks/session.rs) · [`mod.rs L538`](../../crates/codex-harness/src/hooks/mod.rs#L538)
 
 **関連**　[会話の間だけ使う状態](telemetry.md#state)
 
@@ -183,16 +189,16 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| 01　規則 [L19](../../crates/codex-harness/src/hooks/pre_tool.rs#L19) | 読めない場合は `POLICY_LOAD_FAILED` で終了 2。まず設定を診断する。 |
-| 02　パス [L42](../../crates/codex-harness/src/hooks/pre_tool.rs#L42) | 直接渡された読み書き先やパッチの候補を照合。`PROTECTED_PATH` なら、実データを含まないひな型などで目的を果たせるか検討。 |
-| 03　取得と実行 [L139](../../crates/codex-harness/src/hooks/pre_tool.rs#L139) | `DANGEROUS_PIPE_TO_SHELL` は外部から取った内容をそのまま処理系へ渡す形。`DANGEROUS_PROCESS_SUBSTITUTION` は取得内容をプロセス置換で実行する形。出所と内容を確認する。 |
-| 04　引数 [L408](../../crates/codex-harness/src/hooks/pre_tool.rs#L408) | 引用符、区切り、入れ子のコマンドを考慮して分解。リダイレクト、代入の右辺、短いスクリプト中のパス候補にも保護規則を当てる。 |
-| 05　実行内容 [L199](../../crates/codex-harness/src/hooks/pre_tool.rs#L199) | `DANGEROUS_EVAL` は文字列を命令として評価する処理。`DANGEROUS_RM_RF` は再帰と強制を兼ねた削除。対象を特定できる安全な作業に切り分ける。 |
-| 06　Git [L223](../../crates/codex-harness/src/hooks/pre_tool.rs#L223) | 一括追加、フックを飛ばす操作、保護ブランチへのコミットを調べる。該当なしならこのフックでは `allow`。 |
+| 01　規則 [L20](../../crates/codex-harness/src/hooks/pre_tool.rs#L20) | 読めない場合は `POLICY_LOAD_FAILED` で終了 2。まず設定を診断する。 |
+| 02　パス [L43](../../crates/codex-harness/src/hooks/pre_tool.rs#L43) | 直接渡された読み書き先やパッチの候補を照合。`PROTECTED_PATH` なら、実データを含まないひな型などで目的を果たせるか検討。 |
+| 03　取得と実行 [L140](../../crates/codex-harness/src/hooks/pre_tool.rs#L140) | `DANGEROUS_PIPE_TO_SHELL` は外部から取った内容をそのまま処理系へ渡す形。`DANGEROUS_PROCESS_SUBSTITUTION` は取得内容をプロセス置換で実行する形。出所と内容を確認する。 |
+| 04　引数 [L409](../../crates/codex-harness/src/hooks/pre_tool.rs#L409) | 引用符、区切り、入れ子のコマンドを考慮して分解。リダイレクト、代入の右辺、短いスクリプト中のパス候補にも保護規則を当てる。 |
+| 05　実行内容 [L200](../../crates/codex-harness/src/hooks/pre_tool.rs#L200) | `DANGEROUS_EVAL` は文字列を命令として評価する処理。`DANGEROUS_RM_RF` は再帰と強制を兼ねた削除。対象を特定できる安全な作業に切り分ける。 |
+| 06　Git [L224](../../crates/codex-harness/src/hooks/pre_tool.rs#L224) | 一括追加、フックを飛ばす操作、保護ブランチへのコミットを調べる。該当なしならこのフックでは `allow`。 |
 
 コマンドは文字列として点検します。環境変数の展開結果や実行先プログラムの挙動をすべて再現する処理ではありません。
 
-**原文**　[`pre_tool.rs L14`](../../crates/codex-harness/src/hooks/pre_tool.rs#L14) · [`pre_tool.rs L96`](../../crates/codex-harness/src/hooks/pre_tool.rs#L96)
+**原文**　[`pre_tool.rs L14`](../../crates/codex-harness/src/hooks/pre_tool.rs#L14) · [`pre_tool.rs L97`](../../crates/codex-harness/src/hooks/pre_tool.rs#L97)
 
 **関連**　[保護パスの 10 行](#protect) · [Git の 3 つの遮断条件](#gitguard) · [CLI が読む 7 件のコマンド規則](#rules)
 
@@ -227,19 +233,40 @@
 
 ## Git の 3 つの遮断条件
 
-`git_guard` の 3 スイッチはすべて真です。実行前の点検では、対象の Git 操作と現在のブランチを確認します。
+`git_guard` の 3 スイッチはすべて真です。実行前の点検では、対象の Git 操作と、その操作をする場所のブランチを確認します。
 
 | 項目 | どう読むか |
 | --- | --- |
 | ブランチ名 [L30](../../codex/harness-policy.toml#L30) | `protected_branches` は `main`、`master`、`production`。完全一致で比較する。作業用のブランチと、送り先のブランチを取り違えない。 |
-| `forbid_no_verify` [L267](../../crates/codex-harness/src/hooks/pre_tool.rs#L267) | `GIT_NO_VERIFY`。フックを飛ばす指定を検出。コミットでは短い指定も調べ、メッセージやファイル名を取るオプションの値は区別する。 |
-| `forbid_add_all` [L298](../../crates/codex-harness/src/hooks/pre_tool.rs#L298) | `GIT_ADD_ALL`。全体の追加や現在地を丸ごと追加する指定を検出。必要なファイルを個別に選び、ステージ済み差分を再確認する。 |
-| `forbid_commit_on_protected_branch` [L316](../../crates/codex-harness/src/hooks/pre_tool.rs#L316) | `PROTECTED_BRANCH_COMMIT`。対象の作業場所で保護ブランチに直接コミットしようとすると遮断。作業用のブランチで進める。 |
-| コマンドの読み方 [L228](../../crates/codex-harness/src/hooks/pre_tool.rs#L228) | 先頭の環境変数指定や一部の補助コマンドを考慮。Git の `-C` を見て作業場所を組み立て、値を取るオプションを読み分ける。 |
+| `forbid_no_verify` [L268](../../crates/codex-harness/src/hooks/pre_tool.rs#L268) | `GIT_NO_VERIFY`。フックを飛ばす指定を検出。コミットでは短い指定も調べ、メッセージやファイル名を取るオプションの値は区別する。 |
+| `forbid_add_all` [L299](../../crates/codex-harness/src/hooks/pre_tool.rs#L299) | `GIT_ADD_ALL`。全体の追加や現在地を丸ごと追加する指定を検出。必要なファイルを個別に選び、ステージ済み差分を再確認する。 |
+| `forbid_commit_on_protected_branch` [L317](../../crates/codex-harness/src/hooks/pre_tool.rs#L317) | `PROTECTED_BRANCH_COMMIT`。対象の作業場所で保護ブランチに直接コミットしようとすると遮断。作業用のブランチで進める。 |
+| コマンドの読み方 [L229](../../crates/codex-harness/src/hooks/pre_tool.rs#L229) | 先頭の環境変数指定や一部の補助コマンドを考慮。Git の `-C` を見て作業場所を組み立て、値を取るオプションを読み分ける。 |
 
 `git push` や履歴の強制変更には、常設指示や CLI の規則も関わります。実行前フックが検査する項目と、規則ファイルの項目は一致しません。
 
-**原文**　[`harness-policy.toml L29`](../../codex/harness-policy.toml#L29) · [`pre_tool.rs L223`](../../crates/codex-harness/src/hooks/pre_tool.rs#L223)
+**原文**　[`harness-policy.toml L29`](../../codex/harness-policy.toml#L29) · [`pre_tool.rs L224`](../../crates/codex-harness/src/hooks/pre_tool.rs#L224)
+
+[この章の先頭へ](#chapter)
+
+<a name="workdir"></a>
+
+## どのフォルダーのブランチを調べるか
+
+会話を始めた場所が `work` で、隣の `release` は別のリポジトリだとします。`work` では `feat/search`、`release` では `main` を使っています。
+
+| 入力 | どこを見るか | コミットの判定 |
+| --- | --- | --- |
+| `workdir` は未指定 | 会話の `cwd` である `work` | `feat/search` は保護ブランチの条件に該当しない。 |
+| `tool_input.workdir` が `../release` | `work` から一つ上に戻り `release` へ進む | `main` のため `PROTECTED_BRANCH_COMMIT` で止まる。 |
+| `tool_input.workdir` が `release` の絶対パス | 指定された `release` | 同じく `main` のため止まる。 |
+| `workdir` が `..`、Git の引数が `-C release -C src` | 親フォルダーから `release/src` へ順に進む | `src` が `release` の一部なら `main` のため止まる。 |
+
+1. [実行場所を決める処理](../../crates/codex-harness/src/hooks/mod.rs#L422) は、空の `workdir` や文字列以外の値を無視します。引数全体が JSON 文字列なら、読み取れたオブジェクトを使います。
+2. [ブランチを調べる処理](../../crates/codex-harness/src/hooks/pre_tool.rs#L224) は、実行場所を起点に Git の `-C` を左から適用します。途中で絶対パスが出たら、その場所から続けます。
+3. [応答を終えるときの検証](stop.md#try-stop) は、会話の `cwd` から対象を選びます。別のリポジトリで作業した場合は、その変更も検証されたかを個別に確認してください。
+
+**関連**　[記録に残る場所](telemetry.md#log) · [判定の回帰テスト](tests.md#guard-cases)
 
 [この章の先頭へ](#chapter)
 
@@ -278,7 +305,7 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| 画面の文面 [L385](../../crates/codex-harness/src/hooks/mod.rs#L385) | `Codex Approval Needed` は「Codex で承認が必要です」。本文は `Review the request in Codex.`。コマンド引数、パス、依頼文を通知画面に出さない。 |
+| 画面の文面 [L394](../../crates/codex-harness/src/hooks/mod.rs#L394) | `Codex Approval Needed` は「Codex で承認が必要です」。本文は `Review the request in Codex.`。コマンド引数、パス、依頼文を通知画面に出さない。 |
 | `NOTIFIED` [L17](../../crates/codex-harness/src/hooks/permission.rs#L17) | 通知用プログラムが成功を返した。利用者が見たか、承認したかはこの記録からは分からない。 |
 | `NOTIFY_UNAVAILABLE` [L19](../../crates/codex-harness/src/hooks/permission.rs#L19) | 利用できる手段がない、失敗した、時間切れなど。どちらも決定は `info`。Codex の承認画面で対象と範囲を確認する。 |
 | macOS [L10](../../crates/codex-harness/src/notify.rs#L10) | `terminal-notifier` を探し、成功しなければ `osascript` を試す。後者は標準の場所も確認。 |
@@ -298,17 +325,17 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| 設定読込 [L29](../../crates/codex-harness/src/hooks/post_tool.rs#L29) | 失敗なら `POLICY_LOAD_FAILED` を警告し、整形も抑制点検も省く。実行前に同じ問題が起きた場合とは対応が違う。 |
-| 読み取り専用 [L469](../../crates/codex-harness/src/hooks/post_tool.rs#L469) | `read`、`read_file`、`view_file`、`view_file_outline`、`view_code_item`、`grep`、`grep_search`、`glob`、`find_by_name`、`list_dir`、`ls` は後処理を省く。 |
-| 時間の配分 [L67](../../crates/codex-harness/src/hooks/post_tool.rs#L67) | `timeout_ms = 800` ミリ秒。設定が 100 未満なら 100 として扱う。残り 120 以下なら次の整形を始めず、1 回の上限は残りと 350 の短い方。 |
-| 対象 [L73](../../crates/codex-harness/src/hooks/post_tool.rs#L73) | `run_targeted_formatter = true`。シェル系を除き、候補が実在するファイルなら拡張子で選ぶ。実行ファイルは `PATH` から探す。 |
-| Rust　`.rs` [L352](../../crates/codex-harness/src/hooks/post_tool.rs#L352) | `rustfmt --edition 2021` で対象を整形。 |
-| Go　`.go` [L359](../../crates/codex-harness/src/hooks/post_tool.rs#L359) | `gofmt -w` でファイルに反映。 |
-| Python　`.py` [L366](../../crates/codex-harness/src/hooks/post_tool.rs#L366) | `ruff format` で対象を整形。 |
+| 設定読込 [L30](../../crates/codex-harness/src/hooks/post_tool.rs#L30) | 失敗なら `POLICY_LOAD_FAILED` を警告し、整形も抑制点検も省く。実行前に同じ問題が起きた場合とは対応が違う。 |
+| 読み取り専用 [L464](../../crates/codex-harness/src/hooks/post_tool.rs#L464) | `read`、`read_file`、`view_file`、`view_file_outline`、`view_code_item`、`grep`、`grep_search`、`glob`、`find_by_name`、`list_dir`、`ls` は後処理を省く。 |
+| 時間の配分 [L68](../../crates/codex-harness/src/hooks/post_tool.rs#L68) | `timeout_ms = 800` ミリ秒。設定が 100 未満なら 100 として扱う。残り 120 以下なら次の整形を始めず、1 回の上限は残りと 350 の短い方。 |
+| 対象 [L74](../../crates/codex-harness/src/hooks/post_tool.rs#L74) | `run_targeted_formatter = true`。シェル系を除き、候補が実在するファイルなら拡張子で選ぶ。実行ファイルは `PATH` から探す。 |
+| Rust　`.rs` [L347](../../crates/codex-harness/src/hooks/post_tool.rs#L347) | `rustfmt --edition 2021` で対象を整形。 |
+| Go　`.go` [L354](../../crates/codex-harness/src/hooks/post_tool.rs#L354) | `gofmt -w` でファイルに反映。 |
+| Python　`.py` [L361](../../crates/codex-harness/src/hooks/post_tool.rs#L361) | `ruff format` で対象を整形。 |
 
 未導入・失敗・時間切れでも整形の失敗だけでは遮断しません。800 ミリ秒は処理配分の目安で、一部の Git 確認や入力点検は別に進みます。フック全体の設定は 5 秒です。
 
-**原文**　[`post_tool.rs L334`](../../crates/codex-harness/src/hooks/post_tool.rs#L334) · [`post_tool.rs L434`](../../crates/codex-harness/src/hooks/post_tool.rs#L434)
+**原文**　[`post_tool.rs L329`](../../crates/codex-harness/src/hooks/post_tool.rs#L329) · [`post_tool.rs L429`](../../crates/codex-harness/src/hooks/post_tool.rs#L429)
 
 [この章の先頭へ](#chapter)
 
@@ -331,7 +358,7 @@
 
 空の指定は除き、大文字と小文字を区別して部分一致を調べます。対象とパターンの同じ組を一度だけ数え、先頭 5 件まで案内。記録に残る `RULE_BEATING:検出文字列` は最初の 1 件です。
 
-**原文**　[`harness-policy.toml L35`](../../codex/harness-policy.toml#L35) · [`post_tool.rs L153`](../../crates/codex-harness/src/hooks/post_tool.rs#L153)
+**原文**　[`harness-policy.toml L35`](../../codex/harness-policy.toml#L35) · [`post_tool.rs L148`](../../crates/codex-harness/src/hooks/post_tool.rs#L148)
 
 **関連**　[追加行で止まる条件](stop.md#diffguard)
 
@@ -345,16 +372,16 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| 候補の有無 [L203](../../crates/codex-harness/src/hooks/post_tool.rs#L203) | 実行後、時間が残れば候補パスの差分を収集する。候補なしなら Git 全体の差分を調べるため、直前の操作以外の変更が出ることもある。 |
-| コミット済み [L193](../../crates/codex-harness/src/hooks/post_tool.rs#L193) | `HEAD` があればそこからの差分。なければ通常の差分に加え `--cached` も確認。時間内に得られた結果を使う。 |
-| 未追跡 [L260](../../crates/codex-harness/src/hooks/post_tool.rs#L260) | 候補ファイルに差分がなく追跡もされていない場合、256 KiB 以下なら本文を読む。Stop での上限 256,000 バイトとは少し異なる。 |
-| 入力も確認 [L286](../../crates/codex-harness/src/hooks/post_tool.rs#L286) | `patch` 等が差分に見えれば `+` の行を抽出。ファイル見出しを除く。差分形式でない編集文字列ならすべての行を候補とする。 |
-| 検出後 [L102](../../crates/codex-harness/src/hooks/post_tool.rs#L102) | `decision` は `block`。指摘を返して修正を求める。すでに起きた編集の差し戻しはしない。 |
+| 候補の有無 [L198](../../crates/codex-harness/src/hooks/post_tool.rs#L198) | 実行後、時間が残れば候補パスの差分を収集する。候補なしなら Git 全体の差分を調べるため、直前の操作以外の変更が出ることもある。 |
+| コミット済み [L188](../../crates/codex-harness/src/hooks/post_tool.rs#L188) | `HEAD` があればそこからの差分。なければ通常の差分に加え `--cached` も確認。時間内に得られた結果を使う。 |
+| 未追跡 [L255](../../crates/codex-harness/src/hooks/post_tool.rs#L255) | 候補ファイルに差分がなく追跡もされていない場合、256 KiB 以下なら本文を読む。Stop での上限 256,000 バイトとは少し異なる。 |
+| 入力も確認 [L281](../../crates/codex-harness/src/hooks/post_tool.rs#L281) | `patch` 等が差分に見えれば `+` の行を抽出。ファイル見出しを除く。差分形式でない編集文字列ならすべての行を候補とする。 |
+| 検出後 [L97](../../crates/codex-harness/src/hooks/post_tool.rs#L97) | `decision` は `block`。指摘を返して修正を求める。すでに起きた編集の差し戻しはしない。 |
 | Stop との違い [L23](../../crates/codex-harness/src/hooks/stop.rs#L23) | 実行後は設定の文字列との部分一致。Stop は対象拡張子の追加行でコメント形式などを調べる。`biome-ignore` など、片方のみで見るものもある。 |
 
 説明文にたまたま同じ文字列を書いても一致しえます。指摘が出たら該当行と差分を見て、本当に検査を弱めていないかを確認します。
 
-**原文**　[`post_tool.rs L182`](../../crates/codex-harness/src/hooks/post_tool.rs#L182) · [`post_tool.rs L303`](../../crates/codex-harness/src/hooks/post_tool.rs#L303)
+**原文**　[`post_tool.rs L177`](../../crates/codex-harness/src/hooks/post_tool.rs#L177) · [`post_tool.rs L298`](../../crates/codex-harness/src/hooks/post_tool.rs#L298)
 
 [この章の先頭へ](#chapter)
 
@@ -371,7 +398,7 @@
 | パターン [L130](../../crates/codex-harness/src/policy.rs#L130) | 保護パスの先頭の `!` を外し、空や不正な指定を拒む。秘密の正規表現も一つずつ構文を確認する。 |
 | 依頼・実行の前 | `UserPromptSubmit` と `PreToolUse` は `block`。点検に必要な設定がない状態で先へ進ませない。 |
 | 実行の後・Stop | `PostToolUse` は後処理を省いて `warn`。Stop は `warn` と検査結果 `unknown` で終了する。 |
-| 開始・終了・承認通知 [L695](../../crates/codex-harness/src/hooks/mod.rs#L695) | 記録用に組み込みの伏せ字設定を使って各処理を続ける。代替設定を使って本来の検査を完走したという意味にはならない。 |
+| 開始・終了・承認通知 [L720](../../crates/codex-harness/src/hooks/mod.rs#L720) | 記録用に組み込みの伏せ字設定を使って各処理を続ける。代替設定を使って本来の検査を完走したという意味にはならない。 |
 
 `codex-harness doctor` で環境と配置を、`codex-harness validate` で設定内容を確認します。設定の読込検査だけで、すべての値が意図どおりかまでは確定できません。
 

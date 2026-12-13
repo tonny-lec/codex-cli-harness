@@ -20,18 +20,18 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| `session_id` [L676](../../crates/codex-harness/src/hooks/mod.rs#L676) | 会話の識別子。ファイル名では英数字・ハイフン・下線以外を下線に置換し、96 文字まで。空なら `unknown-session`。異なる入力が同じ名前になることもある。 |
+| `session_id` [L701](../../crates/codex-harness/src/hooks/mod.rs#L701) | 会話の識別子。ファイル名では英数字・ハイフン・下線以外を下線に置換し、96 文字まで。空なら `unknown-session`。異なる入力が同じ名前になることもある。 |
 | `started_at` | 状態を作成した UTC の時刻。`SessionStart` を受けると新しく初期化される。 |
 | `last_updated_at` | 初期化や会話回数の追加、停止回数の保存や解除で更新する時刻。 |
-| `repo` ／ `branch` [L513](../../crates/codex-harness/src/hooks/mod.rs#L513) | 作成時に分かったリポジトリ名とブランチ名。Git の外ではフォルダー名等と `unknown` を使う。月別記録の識別値とは異なる。 |
-| `is_worktree` [L560](../../crates/codex-harness/src/hooks/mod.rs#L560) | `.git` がファイルか、個別の Git 管理先が共通の管理先と別かで推定する。 |
+| `repo` ／ `branch` [L538](../../crates/codex-harness/src/hooks/mod.rs#L538) | 作成時に分かったリポジトリ名とブランチ名。Git の外ではフォルダー名等と `unknown` を使う。月別記録の識別値とは異なる。 |
+| `is_worktree` [L585](../../crates/codex-harness/src/hooks/mod.rs#L585) | `.git` がファイルか、個別の Git 管理先が共通の管理先と別かで推定する。 |
 | `has_verify_script` | 状態を作った時点で検査ファイルがあったか。Stop は実行時に対象を再取得する。 |
 | `stop_blocks` ／ `prompt_turns` | 停止を差し戻した回数と、続きの質問を判別する回数。いずれも初期値は 0。 |
 | `last_verify_error` | 最後の遮断理由コード。検査の全出力は入れない。リセット時は値なし。 |
 
 読めなければ必要時に初期化します。Unix では保存先を 700、ファイルを 600 にする処理を試み、SessionEnd で削除を試みます。異常終了後に残る可能性があります。
 
-**原文**　[`mod.rs L596`](../../crates/codex-harness/src/hooks/mod.rs#L596) · [`mod.rs L650`](../../crates/codex-harness/src/hooks/mod.rs#L650) · [`session.rs L56`](../../crates/codex-harness/src/hooks/session.rs#L56)
+**原文**　[`mod.rs L621`](../../crates/codex-harness/src/hooks/mod.rs#L621) · [`mod.rs L675`](../../crates/codex-harness/src/hooks/mod.rs#L675) · [`session.rs L56`](../../crates/codex-harness/src/hooks/session.rs#L56)
 
 <a name="log"></a>
 
@@ -42,13 +42,15 @@
 | 項目 | どう読むか |
 | --- | --- |
 | `ts` ／ `session_id` | UTC の記録時刻とセッションの識別子。識別子には置換処理を適用するが、個々の会話をひもづけられる場合がある。 |
-| `repo` ／ `branch` [L754](../../crates/codex-harness/src/hooks/mod.rs#L754) | フックを受けた場所の Git ルートとブランチを短い識別値にしたもの。内側の検査対象は `verification.target_id` で区別。 |
+| `repo` ／ `branch` [L779](../../crates/codex-harness/src/hooks/mod.rs#L779) | 作業場所の Git ルートとブランチを短い識別値にしたもの。入れ子の検査対象は `verification.target_id` で区別。 |
 | `is_worktree` ／ `event` | 別の作業ツリーと推定したか、何のフックか。例は `PreToolUse` や `Stop`。 |
 | `tool` | ツール名。利用しないイベントでは項目そのものを省く。 |
 | `command_head` [L269](../../crates/codex-harness/src/hooks/mod.rs#L269) | 通常は先頭語が `git`、`gh`、`cargo`、`npm`、`rg`、`fd`、`jq`、`go`、`python3` の場合だけ。Stop は検査名や `stop_guard` を別に設定。 |
 | `decision` ／ `reason_code` | 処理の判断と任意の理由。判断は `allow`、`block`、`warn`、`info`、`inject`。理由がない場合は省略できる。 |
 | `duration_ms` | 計測開始から記録を組み立てるまでのミリ秒。依頼全体の所要時間や検査単体の時間とは異なる。 |
 | `verification` [L34](../../crates/codex-harness/src/telemetry.rs#L34) | Stop に追加する検査記録。`outcome`、`target_id`、`revision`、`snapshot`、`script_id`、`changed` の 6 項目。 |
+
+**同じ会話で `repo` が変わる場合**　`PreToolUse`、`PermissionRequest`、`PostToolUse` は、シェルの引数に `workdir` があればその場所を記録します。Git の `-C` はブランチの判定にだけ使い、記録の起点は変えません。`SessionStart` や `Stop` は会話の `cwd` を使います。[具体例](hooks.md#workdir)
 
 イベント記録の書き込みが失敗した場合、Stop は警告を追加します。その他のフックでは記録に失敗しても先に進みます。記録がないことは、操作しなかった証明にはなりません。
 

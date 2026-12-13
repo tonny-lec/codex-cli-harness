@@ -62,31 +62,32 @@
 | `tool_input_value` [L198](../../crates/codex-harness/src/hooks/mod.rs#L198) | 呼び出し引数を抽出。必要に応じて JSON 文字列を再解釈する。 |
 | `command` [L227](../../crates/codex-harness/src/hooks/mod.rs#L227) | 最上位または引数から実行コマンドを探し、配列の形式にも対応する。 |
 | `command_head` [L269](../../crates/codex-harness/src/hooks/mod.rs#L269) | 記録対象のコマンド名に一致した先頭語だけを返す。 |
-| `candidate_paths` [L280](../../crates/codex-harness/src/hooks/mod.rs#L280) | 直接指定と差分から編集・参照先になりうるパスを集める。 |
-| `prompt_text` [L310](../../crates/codex-harness/src/hooks/mod.rs#L310) | ユーザーの依頼を本文または構造化されたメッセージから読み取る。 |
-| `edited_content` [L342](../../crates/codex-harness/src/hooks/mod.rs#L342) | 差分、置換文字列、複数の編集を取り出して一つにまとめる。 |
-| `permission_summary` [L385](../../crates/codex-harness/src/hooks/mod.rs#L385) | ロック画面に機密を出さないよう、固定の通知文を返す。 |
-| `transcript_path` [L389](../../crates/codex-harness/src/hooks/mod.rs#L389) | 過去の会話記録がある場合にそのパスを返す。 |
-| `stop_hook_active` [L393](../../crates/codex-harness/src/hooks/mod.rs#L393) | 複数形式の再入の印を真偽値として読む。 |
-| `is_shell_tool_name` [L413](../../crates/codex-harness/src/hooks/mod.rs#L413) | 名前の表記をそろえ、シェル系ツールか判定する。 |
-| `first_string` [L423](../../crates/codex-harness/src/hooks/mod.rs#L423) | 候補のキーを順番に見て最初の空でない文字列を返す。 |
-| `collect_paths_from_value` [L436](../../crates/codex-harness/src/hooks/mod.rs#L436) | 個別のパス項目と配列の中から空でない候補を取り出す。 |
-| `extract_patch_paths` [L462](../../crates/codex-harness/src/hooks/mod.rs#L462) | パッチの更新、追加、削除、移動先と差分の見出しから名前を取る。 |
-| `dedup_preserve_order` [L483](../../crates/codex-harness/src/hooks/mod.rs#L483) | 初出の順序を維持したまま重複する候補を外す。 |
-| `inspect` [L505](../../crates/codex-harness/src/hooks/mod.rs#L505) | Git 情報に検査入口の有無も加える。 |
-| `for_tool` [L513](../../crates/codex-harness/src/hooks/mod.rs#L513) | 通常のツール処理で必要な Git 情報を調べる。子の探索は行わない。 |
-| `is_dirty` [L553](../../crates/codex-harness/src/hooks/mod.rs#L553) | 互換用の変更判定。既知のリポジトリで状態取得に失敗したら変更あり側に倒す。 |
-| `detect_is_worktree` [L560](../../crates/codex-harness/src/hooks/mod.rs#L560) | 個別の Git 管理先と共通管理先の違いなどから別作業ツリーか判断する。 |
-| `run_git` [L576](../../crates/codex-harness/src/hooks/mod.rs#L576) | 指定場所で Git を実行。成功して空でない標準出力を返す。 |
-| `new` [L618](../../crates/codex-harness/src/hooks/mod.rs#L618) | 会話開始時の時刻・Git 情報と検査入口の有無で状態を作る。 |
-| `load_or_init` [L632](../../crates/codex-harness/src/hooks/mod.rs#L632) | 既存の状態を読み、使えなければ新しく初期化する。 |
-| `state_path` [L639](../../crates/codex-harness/src/hooks/mod.rs#L639) | 安全なファイル名を使って状態の保存パスを組み立てる。 |
-| `load` [L644](../../crates/codex-harness/src/hooks/mod.rs#L644) | 会話の状態を JSON として読み、利用できない場合は値なしを返す。 |
-| `save` [L650](../../crates/codex-harness/src/hooks/mod.rs#L650) | 保存先を用意して状態を保存し、Unix の権限設定を試みる。 |
-| `remove` [L670](../../crates/codex-harness/src/hooks/mod.rs#L670) | 会話の終了時に該当する状態ファイルを取り除く。 |
-| `sanitize_session_id` [L676](../../crates/codex-harness/src/hooks/mod.rs#L676) | 識別子をファイル名に使える文字と長さに制限する。 |
-| `fallback_redaction_policy` [L695](../../crates/codex-harness/src/hooks/mod.rs#L695) | ポリシーの読み込みに失敗したときの記録用の置換規則を用意する。 |
-| `record_telemetry` [L738](../../crates/codex-harness/src/hooks/mod.rs#L738) | Stop 以外のイベントに時刻や Git の識別値を付け記録を依頼する。 |
+| `candidate_paths` [L280](../../crates/codex-harness/src/hooks/mod.rs#L280) | 直接指定や差分から対象パスを集める。`apply_patch` では文字列の引数と `command` 内のパッチも読む。 |
+| `prompt_text` [L319](../../crates/codex-harness/src/hooks/mod.rs#L319) | ユーザーの依頼を本文または構造化されたメッセージから読み取る。 |
+| `edited_content` [L351](../../crates/codex-harness/src/hooks/mod.rs#L351) | 差分、置換文字列、複数の編集を取り出して一つにまとめる。 |
+| `permission_summary` [L394](../../crates/codex-harness/src/hooks/mod.rs#L394) | ロック画面に機密を出さないよう、固定の通知文を返す。 |
+| `transcript_path` [L398](../../crates/codex-harness/src/hooks/mod.rs#L398) | 過去の会話記録がある場合にそのパスを返す。 |
+| `stop_hook_active` [L402](../../crates/codex-harness/src/hooks/mod.rs#L402) | 複数形式の再入の印を真偽値として読む。 |
+| `tool_cwd` [L422](../../crates/codex-harness/src/hooks/mod.rs#L422) | 会話の作業場所を保ち、ツールの `workdir` から[その操作の実行場所](hooks.md#workdir)を求める。 |
+| `is_shell_tool_name` [L438](../../crates/codex-harness/src/hooks/mod.rs#L438) | 名前の表記をそろえ、シェル系ツールか判定する。 |
+| `first_string` [L448](../../crates/codex-harness/src/hooks/mod.rs#L448) | 候補のキーを順番に見て最初の空でない文字列を返す。 |
+| `collect_paths_from_value` [L461](../../crates/codex-harness/src/hooks/mod.rs#L461) | 個別のパス項目と配列の中から空でない候補を取り出す。 |
+| `extract_patch_paths` [L487](../../crates/codex-harness/src/hooks/mod.rs#L487) | パッチの更新、追加、削除、移動先と差分の見出しから名前を取る。 |
+| `dedup_preserve_order` [L508](../../crates/codex-harness/src/hooks/mod.rs#L508) | 初出の順序を維持したまま重複する候補を外す。 |
+| `inspect` [L530](../../crates/codex-harness/src/hooks/mod.rs#L530) | Git 情報に検査入口の有無も加える。 |
+| `for_tool` [L538](../../crates/codex-harness/src/hooks/mod.rs#L538) | 通常のツール処理で必要な Git 情報を調べる。子の探索は行わない。 |
+| `is_dirty` [L578](../../crates/codex-harness/src/hooks/mod.rs#L578) | 互換用の変更判定。既知のリポジトリで状態取得に失敗したら変更あり側に倒す。 |
+| `detect_is_worktree` [L585](../../crates/codex-harness/src/hooks/mod.rs#L585) | 個別の Git 管理先と共通管理先の違いなどから別作業ツリーか判断する。 |
+| `run_git` [L601](../../crates/codex-harness/src/hooks/mod.rs#L601) | 指定場所で Git を実行。成功して空でない標準出力を返す。 |
+| `new` [L643](../../crates/codex-harness/src/hooks/mod.rs#L643) | 会話開始時の時刻・Git 情報と検査入口の有無で状態を作る。 |
+| `load_or_init` [L657](../../crates/codex-harness/src/hooks/mod.rs#L657) | 既存の状態を読み、使えなければ新しく初期化する。 |
+| `state_path` [L664](../../crates/codex-harness/src/hooks/mod.rs#L664) | 安全なファイル名を使って状態の保存パスを組み立てる。 |
+| `load` [L669](../../crates/codex-harness/src/hooks/mod.rs#L669) | 会話の状態を JSON として読み、利用できない場合は値なしを返す。 |
+| `save` [L675](../../crates/codex-harness/src/hooks/mod.rs#L675) | 保存先を用意して状態を保存し、Unix の権限設定を試みる。 |
+| `remove` [L695](../../crates/codex-harness/src/hooks/mod.rs#L695) | 会話の終了時に該当する状態ファイルを取り除く。 |
+| `sanitize_session_id` [L701](../../crates/codex-harness/src/hooks/mod.rs#L701) | 識別子をファイル名に使える文字と長さに制限する。 |
+| `fallback_redaction_policy` [L720](../../crates/codex-harness/src/hooks/mod.rs#L720) | ポリシーの読み込みに失敗したときの記録用の置換規則を用意する。 |
+| `record_telemetry` [L763](../../crates/codex-harness/src/hooks/mod.rs#L763) | Stop 以外のイベントに時刻や Git の識別値を付け記録を依頼する。 |
 
 **原文**　[`mod.rs L10`](../../crates/codex-harness/src/hooks/mod.rs#L10)
 
@@ -101,19 +102,19 @@
 | 関数・メソッド | 何をするか |
 | --- | --- |
 | `handle` [L14](../../crates/codex-harness/src/hooks/pre_tool.rs#L14) | 規則、保護パス、コマンドを順に調べて許可か遮断を返す。 |
-| `block_and_log` [L96](../../crates/codex-harness/src/hooks/pre_tool.rs#L96) | 遮断理由を記録し、終了 2 を返す。 |
-| `pipe_to_shell_regex` [L122](../../crates/codex-harness/src/hooks/pre_tool.rs#L122) | 取得した内容を直接処理系へ送る形を探す正規表現を用意する。 |
-| `proc_sub_regex` [L132](../../crates/codex-harness/src/hooks/pre_tool.rs#L132) | 遠隔の内容をプロセス置換で実行する形を調べる。 |
-| `inspect_command` [L139](../../crates/codex-harness/src/hooks/pre_tool.rs#L139) | コマンド全体と個々の区間で禁止される操作を探す。 |
-| `inspect_git_command` [L223](../../crates/codex-harness/src/hooks/pre_tool.rs#L223) | Git の対象場所、サブコマンド、フックや追加範囲、保護ブランチを確認する。 |
-| `short_flag_contains` [L337](../../crates/codex-harness/src/hooks/pre_tool.rs#L337) | 短いオプションの組に調べたい文字が含まれるか確かめる。 |
-| `is_rm_rf` [L341](../../crates/codex-harness/src/hooks/pre_tool.rs#L341) | 削除に再帰と強制の両指定があるか調べる。 |
-| `is_env_assignment` [L365](../../crates/codex-harness/src/hooks/pre_tool.rs#L365) | コマンド先頭の変数代入らしい語を識別する。 |
-| `is_transparent_wrapper` [L374](../../crates/codex-harness/src/hooks/pre_tool.rs#L374) | 命令本体に先行する一部の補助コマンドを識別する。 |
-| `extract_path_candidates_from_token` [L382](../../crates/codex-harness/src/hooks/pre_tool.rs#L382) | 引数、代入、リダイレクト、短い式からパス候補を取り出す。 |
-| `collect_command_segments` [L408](../../crates/codex-harness/src/hooks/pre_tool.rs#L408) | 引用や区切り、入れ子を考慮してコマンドを区間と語に分ける。 |
-| `extract_paren_subshell` [L533](../../crates/codex-harness/src/hooks/pre_tool.rs#L533) | 丸かっこで囲まれた子コマンドの範囲を求める。 |
-| `extract_backtick_subshell` [L556](../../crates/codex-harness/src/hooks/pre_tool.rs#L556) | バッククォートに囲まれた子コマンドの範囲を求める。 |
+| `block_and_log` [L97](../../crates/codex-harness/src/hooks/pre_tool.rs#L97) | 遮断理由を記録し、終了 2 を返す。 |
+| `pipe_to_shell_regex` [L123](../../crates/codex-harness/src/hooks/pre_tool.rs#L123) | 取得した内容を直接処理系へ送る形を探す正規表現を用意する。 |
+| `proc_sub_regex` [L133](../../crates/codex-harness/src/hooks/pre_tool.rs#L133) | 遠隔の内容をプロセス置換で実行する形を調べる。 |
+| `inspect_command` [L140](../../crates/codex-harness/src/hooks/pre_tool.rs#L140) | コマンド全体と個々の区間で禁止される操作を探す。 |
+| `inspect_git_command` [L224](../../crates/codex-harness/src/hooks/pre_tool.rs#L224) | Git の `-C` を左から順に適用し、サブコマンド、フックや追加範囲、保護ブランチを確認する。 |
+| `short_flag_contains` [L338](../../crates/codex-harness/src/hooks/pre_tool.rs#L338) | 短いオプションの組に調べたい文字が含まれるか確かめる。 |
+| `is_rm_rf` [L342](../../crates/codex-harness/src/hooks/pre_tool.rs#L342) | 削除に再帰と強制の両指定があるか調べる。 |
+| `is_env_assignment` [L366](../../crates/codex-harness/src/hooks/pre_tool.rs#L366) | コマンド先頭の変数代入らしい語を識別する。 |
+| `is_transparent_wrapper` [L375](../../crates/codex-harness/src/hooks/pre_tool.rs#L375) | 命令本体に先行する一部の補助コマンドを識別する。 |
+| `extract_path_candidates_from_token` [L383](../../crates/codex-harness/src/hooks/pre_tool.rs#L383) | 引数、代入、リダイレクト、短い式からパス候補を取り出す。 |
+| `collect_command_segments` [L409](../../crates/codex-harness/src/hooks/pre_tool.rs#L409) | 引用や区切り、入れ子を考慮してコマンドを区間と語に分ける。 |
+| `extract_paren_subshell` [L534](../../crates/codex-harness/src/hooks/pre_tool.rs#L534) | 丸かっこで囲まれた子コマンドの範囲を求める。 |
+| `extract_backtick_subshell` [L557](../../crates/codex-harness/src/hooks/pre_tool.rs#L557) | バッククォートに囲まれた子コマンドの範囲を求める。 |
 
 **原文**　[`pre_tool.rs`](../../crates/codex-harness/src/hooks/pre_tool.rs)
 
@@ -128,16 +129,16 @@
 | 関数・メソッド | 何をするか |
 | --- | --- |
 | `handle` [L24](../../crates/codex-harness/src/hooks/post_tool.rs#L24) | 制限時間を配分し、整形と追加行の点検、応答と記録を行う。 |
-| `detect_rule_beating` [L153](../../crates/codex-harness/src/hooks/post_tool.rs#L153) | 抑制の文字列を探し、同じ対象の同じパターンを一度だけ残す。 |
-| `collect_git_added_lines` [L182](../../crates/codex-harness/src/hooks/post_tool.rs#L182) | Git 差分と条件に合う未追跡ファイルから追加行を集める。 |
-| `collect_edited_added_lines` [L286](../../crates/codex-harness/src/hooks/post_tool.rs#L286) | 受信した編集文字列が差分か本文かを見分け、候補に加える。 |
-| `parse_unified_diff_added_lines` [L303](../../crates/codex-harness/src/hooks/post_tool.rs#L303) | 統一差分とパッチのファイル見出しを読み、追加行をファイルに対応させる。 |
-| `run_targeted_formatters` [L334](../../crates/codex-harness/src/hooks/post_tool.rs#L334) | 実在する該当拡張子のファイルを、残り時間の範囲で整形する。 |
-| `resolve_candidate_path` [L377](../../crates/codex-harness/src/hooks/post_tool.rs#L377) | 絶対パスを維持し、相対パスは作業場所から解決する。 |
-| `run_git_with_deadline` [L386](../../crates/codex-harness/src/hooks/post_tool.rs#L386) | Git の出力を別に読みつつ、期限を見て終了を確認する。 |
-| `run_silent_with_timeout` [L434](../../crates/codex-harness/src/hooks/post_tool.rs#L434) | 整形コマンドの入出力を閉じ、制限内に成功したかを返す。 |
-| `find_in_path` [L458](../../crates/codex-harness/src/hooks/post_tool.rs#L458) | PATH 内で指定名のファイルを探す。 |
-| `is_readonly_tool_name` [L469](../../crates/codex-harness/src/hooks/post_tool.rs#L469) | 読み取り専用として扱い、後処理を省くツール名を判別する。 |
+| `detect_rule_beating` [L148](../../crates/codex-harness/src/hooks/post_tool.rs#L148) | 抑制の文字列を探し、同じ対象の同じパターンを一度だけ残す。 |
+| `collect_git_added_lines` [L177](../../crates/codex-harness/src/hooks/post_tool.rs#L177) | Git 差分と条件に合う未追跡ファイルから追加行を集める。 |
+| `collect_edited_added_lines` [L281](../../crates/codex-harness/src/hooks/post_tool.rs#L281) | 受信した編集文字列が差分か本文かを見分け、候補に加える。 |
+| `parse_unified_diff_added_lines` [L298](../../crates/codex-harness/src/hooks/post_tool.rs#L298) | 統一差分とパッチのファイル見出しを読み、追加行をファイルに対応させる。 |
+| `run_targeted_formatters` [L329](../../crates/codex-harness/src/hooks/post_tool.rs#L329) | 実在する該当拡張子のファイルを、残り時間の範囲で整形する。 |
+| `resolve_candidate_path` [L372](../../crates/codex-harness/src/hooks/post_tool.rs#L372) | 絶対パスを維持し、相対パスは作業場所から解決する。 |
+| `run_git_with_deadline` [L381](../../crates/codex-harness/src/hooks/post_tool.rs#L381) | Git の出力を別に読みつつ、期限を見て終了を確認する。 |
+| `run_silent_with_timeout` [L429](../../crates/codex-harness/src/hooks/post_tool.rs#L429) | 整形コマンドの入出力を閉じ、制限内に成功したかを返す。 |
+| `find_in_path` [L453](../../crates/codex-harness/src/hooks/post_tool.rs#L453) | PATH 内で指定名のファイルを探す。 |
+| `is_readonly_tool_name` [L464](../../crates/codex-harness/src/hooks/post_tool.rs#L464) | 読み取り専用として扱い、後処理を省くツール名を判別する。 |
 
 **原文**　[`post_tool.rs`](../../crates/codex-harness/src/hooks/post_tool.rs)
 

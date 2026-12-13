@@ -47,7 +47,7 @@
 
 **承認の読み方**　「PR 作成まで」と言われていればマージは含みません。承認の文面と、サンドボックスによる実行可否も分けて判断します。
 
-**原文**　[`codex/AGENTS.md`](../../codex/AGENTS.md) · [`10-git-policy.rules`](../../codex/rules/10-git-policy.rules) · [`pre_tool.rs L223`](../../crates/codex-harness/src/hooks/pre_tool.rs#L223)
+**原文**　[`codex/AGENTS.md`](../../codex/AGENTS.md) · [`10-git-policy.rules`](../../codex/rules/10-git-policy.rules) · [`pre_tool.rs L224`](../../crates/codex-harness/src/hooks/pre_tool.rs#L224)
 
 <a name="evidence"></a>
 

@@ -2,7 +2,7 @@
 
 # トラブルシューティング
 
-[導入と起動](#setup) · [検証が動かない](#stop) · [失敗から戻れない](#block) · [記録を読めない](#records)
+[導入と起動](#setup) · [操作を止められた](#before) · [検証が動かない](#stop) · [失敗から戻れない](#block) · [記録を読めない](#records)
 
 最初に、いつ問題が起きたかを確認します。コマンドを使う前なら `PreToolUse`、編集の直後なら `PostToolUse`、応答を終えるときなら `Stop` が手がかりです。
 
@@ -28,6 +28,17 @@
 | フックが呼ばれない | `CODEX_HOME`、[定義ファイル](../../codex/hooks.json)、実行ファイルの位置を照合します。新しいセッションの `/hooks` で読み込まれた定義と信頼状態を確認してください。[公式手順](https://developers.openai.com/codex/hooks/) |
 | 起動時にモデルが使えない | `config.toml` と選択した [プロファイル](configuration.md#profile) を確認します。配布時のモデル名は環境に合わせて変更してください。 |
 | `POLICY_LOAD_FAILED` | [ポリシー](../../codex/harness-policy.toml)の場所、読込権限、TOML、パターンを確認します。[イベントごとに異なる挙動](hooks.md#policyfail) も参照してください。 |
+
+<a name="before"></a>
+
+## 編集やコミットの前に操作を止められた
+
+| 理由コード | 確認すること |
+| --- | --- |
+| `PROTECTED_PATH` | ファイル名を変える場合は、元のパスと移動先の両方を[保護パターン](hooks.md#protect)と照らし合わせます。設定例を作るときは実データを含めず、配布用のひな型を使います。 |
+| `PROTECTED_BRANCH_COMMIT` | [実行場所の決まり方](hooks.md#workdir)を確認します。実際の作業先で `git status -sb` を実行し、ブランチと未コミットの差分を確認してから作業ブランチで進めます。 |
+
+期待と違う場合は、[回帰テストの入力例](tests.md#guard-cases)とツールが渡した項目を手元で比較します。報告には架空のフォルダー名と操作を使ってください。
 
 <a name="stop"></a>
 

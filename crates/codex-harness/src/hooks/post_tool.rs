@@ -22,7 +22,8 @@ struct RuleBeatingHit {
 /// Handle `PostToolUse`: fast (<800ms) Rule Beating scan on newly added lines,
 /// fail-open targeted formatting if available, and telemetry recording.
 pub fn handle(input: &HookInput, codex_home: &Path, started: Instant) -> HookOutput {
-    let git_ctx = GitContext::for_tool(&input.cwd);
+    let cwd = input.tool_cwd();
+    let git_ctx = GitContext::for_tool(&cwd);
     let tool = input.tool_name();
     let cmd_head = input.command_head();
 
@@ -73,20 +74,14 @@ pub fn handle(input: &HookInput, codex_home: &Path, started: Instant) -> HookOut
     if policy.post_tool.run_targeted_formatter {
         let is_shell = tool.as_deref().map(is_shell_tool_name).unwrap_or(false);
         if !is_shell {
-            run_targeted_formatters(&candidate_paths, &input.cwd, deadline);
+            run_targeted_formatters(&candidate_paths, &cwd, deadline);
         }
     }
 
     // 2. Collect newly added lines from git diff and/or stdin edited content.
     let mut added_lines = Vec::new();
     if Instant::now() < deadline {
-        collect_git_added_lines(
-            &git_ctx,
-            &input.cwd,
-            &candidate_paths,
-            deadline,
-            &mut added_lines,
-        );
+        collect_git_added_lines(&git_ctx, &cwd, &candidate_paths, deadline, &mut added_lines);
     }
     if let Some(edited) = input.edited_content() {
         let source = candidate_paths

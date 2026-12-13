@@ -12,6 +12,7 @@
 | 失敗するテストを直してみる | [検証チュートリアル](tutorial.md) | 未設定・失敗・合格の違いと、ログの見方 |
 | 自分の端末で使う | [導入・更新・復元](install.md) | 必要なツール、変更箇所、退避、フックの確認 |
 | 作業中の疑問を解決する | [トラブルシューティング](troubleshooting.md) | 症状ごとの確認順、終了理由、実行先の誤り |
+| 別のフォルダーで作業する | [ブランチの判定例](hooks.md#workdir) | ツールの実行場所と応答終了時の検証先の違い |
 | チームで使う前に点検する | [信頼範囲と記録](../../SECURITY.md) | スクリプトが動く条件、端末に残る情報、共有時の注意 |
 | 自分で改良する | [開発ガイド](../../CONTRIBUTING.md) | 検査の準備、変更の確かめ方、報告・提案の方法 |
 
@@ -28,7 +29,7 @@
 | 07 | [Stop の判定と理由コード](stop.md) | [実行前](stop.md#reason1) · [実施の可否](stop.md#reason2) · [実行後](stop.md#reason3) |
 | 08 | [状態と記録の読み方](telemetry.md) | [伏せ字の範囲](telemetry.md#redact) · [集計](telemetry.md#summary) · [検証結果の 5 分類](telemetry.md#outcome) |
 | 09 | [CLI の管理コマンド](cli.md) | [診断](cli.md#doctor) · [設定の同期](cli.md#sync) · [Git 作業ツリー](cli.md#wtcreate) |
-| 10 | [テストと入力例](tests.md) | [Rust の試験](tests.md#tests1) · [規則評価](tests.md#rulecase1) · [入力データ](tests.md#fixture1) |
+| 10 | [テストと入力例](tests.md) | [Rust の試験](tests.md#tests1) · [編集と Git の回帰テスト](tests.md#guard-cases) · [規則評価](tests.md#rulecase1) · [入力データ](tests.md#fixture1) |
 | 11 | [関数から実装を探す](implementation.md) | [コマンドの入口](implementation.md#fn-dispatch) · [検査の実行](implementation.md#fn-verify-1) |
 | 12 | [設計・開発の理論索引](theories.md) | [要求工学](theories.md#requirements-engineering) · [設計](theories.md#architecture-design) · [テスト](theories.md#testing-and-acceptance) など 9 工程 |
 | 13 | [英日用語集](glossary.md) | [基本用語](glossary.md#words-basic) · [Git](glossary.md#words-git) · [ログ](glossary.md#words-log) |

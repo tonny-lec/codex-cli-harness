@@ -15,6 +15,7 @@
 - [結合試験　会話の継続と入れ子](#tests42)
 - [結合試験　対象と結果の信頼性](#tests50)
 - [初期化の試験　ひな型と既存資産](#tests58)
+- [回帰テスト　編集対象とコマンドの実行場所](#guard-cases)
 - [規則の試験　Git と検索](#rulecase1)
 - [規則の試験　検索と GitHub の照会](#rulecase2)
 - [規則の試験　副作用のある引数](#rulecase3)
@@ -201,6 +202,22 @@
 | 62　`invalid_dev_git_or_ambiguous_arguments_do_not_create_a_contract` [L140](../../crates/codex-harness/tests/scaffold.rs#L140) | 開発先が有効な Git でない場合や引数があいまいな場合に、検査入口を作らない。 |
 
 **原文**　[`scaffold.rs`](../../crates/codex-harness/tests/scaffold.rs)
+
+[この章の先頭へ](#chapter)
+
+<a name="guard-cases"></a>
+
+## 回帰テスト　編集対象とコマンドの実行場所
+
+一時フォルダーでフックに架空の入力を渡します。入力に書いたファイル編集やコミットは実行しません。実行前の判定で、許可は終了値 `0`、遮断は `2` です。
+
+| 番号と試験名 | 試験が確かめる振る舞い |
+| --- | --- |
+| 63　`pre_tool_use_checks_patch_targets_in_string_and_object_inputs` [L1431](../../crates/codex-harness/tests/hooks_integration.rs#L1431) | 文字列、`patch`、`command` の 3 形式で、保護対象の追加・更新・削除・移動をすべて止める。通常のファイルと別のツールの説明文は通す。 |
+| 64　`pre_tool_use_checks_the_execution_checkout_without_moving_the_session` [L1486](../../crates/codex-harness/tests/hooks_integration.rs#L1486) | 絶対パス、相対パス、JSON 文字列の引数でツールの作業先を判定する。保護された側へのコミットだけを止め、実行前後の記録と会話の開始・終了判定の場所を区別する。 |
+| 65　`pre_tool_use_applies_git_directory_changes_in_order` [L1562](../../crates/codex-harness/tests/hooks_integration.rs#L1562) | `workdir` と `git -C` を組み合わせた場合と、複数の `-C` を使う場合を調べる。引数を空白で区切る形とつなげる形の両方で保護先を見つける。 |
+
+**関連**　[パッチの読み方](hooks.md#arguments) · [ブランチ判定の例](hooks.md#workdir) · [記録の読み方](telemetry.md#log)
 
 [この章の先頭へ](#chapter)
 
