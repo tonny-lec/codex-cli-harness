@@ -18,6 +18,14 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// 対話形式で Codex にプラグインを登録する
+    Setup(SetupArgs),
+    /// プラグインの登録を解除する（設定と記録は保持）
+    Uninstall(SetupArgs),
+    /// プラグインの状態と次の手順を表示する
+    Status,
+    /// 現在のプロジェクトの検証候補を実行せずに表示する
+    Suggest,
     /// Run a Codex lifecycle hook (reads JSON from stdin)
     Hook(HookArgs),
     /// Manage isolated Git worktrees for parallel Codex sessions
@@ -158,4 +166,14 @@ pub struct SyncConfigArgs {
     /// Exit non-zero if target is missing base keys, drifted, or still a symlink
     #[arg(long)]
     pub check: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct SetupArgs {
+    /// 変更予定を表示するだけで終了する
+    #[arg(long, conflicts_with = "yes")]
+    pub dry_run: bool,
+    /// 対話での確認を省く（フックの信頼状態は変更しない）
+    #[arg(long)]
+    pub yes: bool,
 }

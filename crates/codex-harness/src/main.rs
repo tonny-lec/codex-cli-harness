@@ -1,3 +1,5 @@
+mod onboarding;
+
 use clap::Parser;
 use codex_harness::cli::{Cli, Command, HookEvent, TelemetrySubcommand, WorktreeSubcommand};
 use codex_harness::{
@@ -14,6 +16,10 @@ fn main() {
     let codex_home = resolve_codex_home(cli.codex_home.as_deref());
 
     let exit_code = match cli.command {
+        Command::Setup(args) => onboarding::manage(&codex_home, args, false),
+        Command::Uninstall(args) => onboarding::manage(&codex_home, args, true),
+        Command::Status => onboarding::status(&codex_home),
+        Command::Suggest => onboarding::suggest::print_suggestions(),
         Command::Hook(args) => {
             let event = args.event;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
