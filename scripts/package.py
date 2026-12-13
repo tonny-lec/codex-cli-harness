@@ -15,6 +15,7 @@ VERSION = re.search(r'^version = "(\d+\.\d+\.\d+)"$', (ROOT/"crates/codex-harnes
 REPO = "tonny-lec/codex-cli-harness"
 URL = f"https://github.com/{REPO}"
 TARGETS = ("darwin-arm64", "darwin-x86_64", "linux-arm64", "linux-x86_64")
+NOTICES = ("LICENSE", "THIRD_PARTY_NOTICES.txt")
 
 
 def dump(value):
@@ -69,7 +70,8 @@ def plugin(dest, binaries):
     for target, path in binaries.items():
         copy(path, dest/"bin"/target/"codex-harness", True)
     copy(ROOT/"codex/harness-policy.toml", dest/"harness-policy.toml")
-    copy(ROOT/"LICENSE", dest/"LICENSE")
+    for notice in NOTICES:
+        copy(ROOT/notice, dest/notice)
     # Only the tracked skill and template trees. No global instructions, profiles or rules.
     tracked = subprocess.check_output(
         ["git", "ls-files", "-s", "-z", "--", "codex/skills/", "templates/project-codex/"],
@@ -94,7 +96,9 @@ def archive(dest, binaries):
         out = dest/f"codex-harness-{VERSION}-{target}.tar.gz"
         with out.open("xb") as file, gzip.GzipFile(filename="", mode="wb", fileobj=file, mtime=0) as stream:
             with tarfile.open(fileobj=stream, mode="w") as tar:
-                for src, name, mode in [(path, "codex-harness", 0o755), (ROOT/"LICENSE", "LICENSE", 0o644)]:
+                entries = [(path, "codex-harness", 0o755)]
+                entries.extend((ROOT/name, name, 0o644) for name in NOTICES)
+                for src, name, mode in entries:
                     info = tarfile.TarInfo(name)
                     info.size = src.stat().st_size
                     info.mode = mode

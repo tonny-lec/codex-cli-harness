@@ -9,10 +9,12 @@ use super::{MARKET, PLUGIN, SOURCE};
 
 /// Use Codex's own configuration editor. Do not forward config or Git diagnostics.
 pub(super) fn plugin(home: &Path, args: &[&str]) -> Result<Vec<u8>, &'static str> {
+    // Resolve relative overrides before changing the child's working directory.
+    let absolute = std::path::absolute(home).map_err(|_| "設定先を特定できません。")?;
     let mut cmd = Command::new("codex");
     cmd.arg("plugin")
         .args(args)
-        .envs([("CODEX_HOME", home)])
+        .envs([("CODEX_HOME", absolute)])
         .envs([("GIT_TERMINAL_PROMPT", "0")])
         .current_dir(dirs::home_dir().ok_or("ホームを特定できません。")?)
         .stdin(Stdio::null())

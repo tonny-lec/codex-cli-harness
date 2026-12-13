@@ -15,6 +15,7 @@ on:
       - scripts/package.py
       - tests/**
       - LICENSE
+      - THIRD_PARTY_NOTICES.txt
   workflow_dispatch:
 
 permissions:

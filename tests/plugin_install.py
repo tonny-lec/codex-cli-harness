@@ -7,6 +7,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 
@@ -96,7 +97,18 @@ def test(root, binary):
     os_name = {"Darwin":"darwin", "Linux":"linux"}[platform.system()]
     arch = {"aarch64":"arm64", "arm64":"arm64", "x86_64":"x86_64"}[platform.machine()]
     source = root/"fixture.git"
-    call(sys.executable, ROOT/"scripts/package.py", "plugin", source/"harness", f"{os_name}-{arch}={binary}")
+    spec = f"{os_name}-{arch}={binary}"
+    package = ROOT/"scripts/package.py"
+    call(sys.executable, package, "archive", root/"release", spec)
+    archive, = (root/"release").glob("*.tar.gz")
+    with tarfile.open(archive, "r:gz") as tar:
+        assert tar.getnames() == ["codex-harness", "LICENSE", "THIRD_PARTY_NOTICES.txt"]
+        assert all(entry.isreg() for entry in tar)
+        assert tar.extractfile("codex-harness").read() == binary.read_bytes()
+        assert tar.getmember("codex-harness").mode == 0o755
+        for name in ["LICENSE", "THIRD_PARTY_NOTICES.txt"]:
+            assert tar.extractfile(name).read() == (ROOT/name).read_bytes()
+    call(sys.executable, package, "plugin", source/"harness", spec)
     git("init", "-b", "dist/v0.2.0")
     git("config", "user.name", "Demo")
     git("config", "user.email", "test@example.com")
@@ -140,6 +152,7 @@ def test(root, binary):
     print("unrelated home marketplace left intact")
     backups = set((config/"harness-setup").glob("before-*.toml"))
     call(binary, "setup", data="はい\n")
+    assert "登録済み" in call(binary, "--codex-home", "home/.codex", "status")
     backup, = set((config/"harness-setup").glob("before-*.toml")) - backups
     assert backup.read_text().strip() == PRIOR.strip() and backup.stat().st_mode & 0o777 == 0o600
     assert "登録済み" in call(binary, "setup", "--yes")
@@ -169,6 +182,7 @@ def test(root, binary):
     assert not (install/"config.toml").exists()
     assert not (install/".git").exists()
     assert not (install/"newer.txt").exists()
+    assert (install/"THIRD_PARTY_NOTICES.txt").read_bytes() == (ROOT/"THIRD_PARTY_NOTICES.txt").read_bytes()
     assert (install/"bin"/f"{os_name}-{arch}"/"codex-harness").read_bytes() == binary.read_bytes()
     call("codex", "plugin", "marketplace", "upgrade", MARKET)
     call("codex", "plugin", "add", ID)
