@@ -112,8 +112,15 @@ fn ignore_a_checkout_local_git_and_stop_on_relative_user_home() {
         2
     );
     assert!(!repo.join("invoked").exists());
-    let code = guarded(Path::new("local"), &repo, "", "git status", true);
-    assert_eq!(code, 2);
+    // The CLI rejects an invalid home before reading the hook's stdin.
+    let rejected = Command::new(env!("CARGO_BIN_EXE_codex-harness"))
+        .args(["hook", "pre-tool-use"])
+        .current_dir(&repo)
+        .envs([("CODEX_HOME", "local"), ("PATH", "")])
+        .output()
+        .unwrap();
+    assert_eq!(rejected.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("absolute CODEX_HOME or HOME"));
     assert!(!repo.join("local").exists());
 }
 
