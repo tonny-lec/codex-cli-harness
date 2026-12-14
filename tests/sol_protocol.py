@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Boundary tests without an installed Sol, model, credentials or network."""
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -545,7 +546,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         sys.path.insert(0, str(BRIDGE.parent))
         from protocol import Client, Stop
         with patch.dict(os.environ, self.env):
-            client = Client(self.sol, self.repo, self.home, timeout=900)
+            client = Client(self.sol, self.repo, self.home, timeout=900, probes=None)
         with patch("protocol.time.monotonic", return_value=10):
             reader = client.recovery_reader()
             for supplied, expected in [(None, 15), (20, 15), (12, 12)]:
@@ -554,6 +555,38 @@ runpy.run_path(sys.argv[0], run_name='__main__')
                         reader.call("status", "case-a", until=supplied)
                     self.assertEqual([call.kwargs["until"] for call in send.call_args_list], [expected, expected])
         self.assertEqual((self.root / "log").read_text().splitlines(), ["capabilities"])
+
+    def test_dedicated_scratch_rejects_git_ancestors_and_explains_the_failed_retry(self):
+        parent = self.root / "SENSITIVE_TEST"
+        child = parent / "private"
+        child.mkdir(parents=True, mode=0o700)
+        marker = parent / ".git"
+        env = dict(self.env, SOL_TMPDIR=str(child), TMPDIR=str(self.root))
+        for kind in ("empty", "worktree", "dangling"):
+            if kind == "empty":
+                marker.mkdir()
+            elif kind == "worktree":
+                marker.write_text("gitdir: elsewhere\n")
+            else:
+                marker.symlink_to("nowhere")
+            view = self.cli("doctor", "--read-only", env=env)
+            self.assertEqual(view["runtime"]["temporary"], "unavailable")
+            self.assertEqual(view["runtime"]["scratch_rejections"], {"SOL_TMPDIR": "git_managed"})
+            self.assertIn(".git", view["next"])
+            for action in ("doctor", "enable"):
+                failed = self.cli(action, "--bin", self.sol, env=env, exit=1)
+                self.assertEqual(failed["error"]["code"], "unsafe_tmpdir")
+                self.assertEqual(failed["scratch_rejections"], {"SOL_TMPDIR": "git_managed"})
+                self.assertIn(".git", failed["next"])
+            self.assertFalse((self.root / "log").exists() or (self.config / "sol-bridge").exists())
+            self.assertEqual(list(child.iterdir()), [])
+            if kind == "empty":
+                marker.rmdir()
+            else:
+                marker.unlink()
+        good = self.cli("doctor", "--bin", self.sol, env=env)
+        self.assertEqual(good["runtime"]["scratch_source"], "dedicated")
+        self.assertEqual(good["runtime"]["temporary"], "ok")
 
     def test_dedicated_scratch_does_not_block_a_status_read_when_disconnected(self):
         scratch = self.root / "dedicated"
@@ -565,6 +598,53 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         self.assertEqual(self.cli("doctor", exit=1)["error"]["code"], "unsafe_tmpdir")
         self.assertEqual(self.cli("create", "--goal", "case", exit=1)["error"]["code"], "unsafe_tmpdir")
         self.assertFalse(scratch.exists())
+
+    def test_automatic_scratch_is_private_scoped_and_never_uses_an_unsafe_parent(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from protocol import Stop, temporary
+        state = self.home / "missing" / "state"
+        candidates = {"/tmp": self.repo, "/var/tmp": self.root / "missing", "state": state}
+        with patch("protocol.scratch_candidates", return_value=candidates):
+            with patch("protocol.tempfile.TemporaryDirectory", side_effect=AssertionError):
+                parent, view = temporary(self.repo, state, None)
+            self.assertEqual((parent, view["scratch_source"]), (self.home, "state"))
+            with self.assertRaisesRegex(Stop, "^interrupted$"), ExitStack() as stack:
+                first, _ = temporary(self.repo, state, None, probes=stack)
+                second, _ = temporary(self.repo, state, None, probes=stack)
+                self.assertNotEqual(first, second)
+                self.assertEqual(first.parent, self.home)
+                self.assertEqual(first.stat().st_mode & 0o777, 0o700)
+                (first / "trial").write_text("isolated")
+                raise Stop("interrupted", 130)
+            self.assertFalse(first.exists() or second.exists() or state.parent.exists())
+            for mode, reason in [(0o500, "not_writable"), (0o1777, "permissions")]:
+                self.home.chmod(mode)
+                try:
+                    parent, view = temporary(self.repo, state, None)
+                    self.assertIsNone(parent)
+                    self.assertEqual(view["scratch_rejections"]["state"], reason)
+                    with self.assertRaisesRegex(Stop, "^unsafe_tmpdir$") as caught, ExitStack() as stack:
+                        temporary(self.repo, state, None, probes=stack)
+                    self.assertEqual(caught.exception.output["scratch_rejections"], view["scratch_rejections"])
+                    self.assertNotIn(str(self.root), str(caught.exception.output))
+                finally:
+                    self.home.chmod(0o700)
+            self.assertFalse(state.parent.exists())
+
+    def test_sol_scratch_probe_failure_is_distinct_from_bridge_selection(self):
+        caps = json.loads(self.response.read_bytes())
+        caps["data"]["features"].append("runtime_probe")
+        caps["data"]["runtime"] = dict(temporary="unavailable", storage="ok", locks="ok", home="ok",
+                                       git="ok", codex="ok", sandbox="untested", state_id=None)
+        self.response.write_text(json.dumps(caps))
+        env = dict(self.env, TMPDIR=str(self.root))
+        failure = self.cli("doctor", "--bin", self.sol, env=env, exit=1)
+        self.assertEqual(failure["error"]["code"], "unsafe_tmpdir")
+        self.assertEqual(failure["reason"], "sol_probe")
+        self.assertEqual(failure["scratch_source"], "inherited")
+        self.assertEqual(failure["scratch_rejections"], {})
+        self.assertIn("Sol", failure["next"])
+        self.assertFalse((self.config / "sol-bridge").exists())
 
     def test_protocol_errors_no_activation(self):
         valid = json.dumps(CAPS)
@@ -655,7 +735,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         sys.path.insert(0, str(BRIDGE.parent))
         from protocol import Client, Stop
         with patch.dict(os.environ, self.env):
-            client = Client(self.sol, self.repo, self.home, timeout=900)
+            client = Client(self.sol, self.repo, self.home, timeout=900, probes=None)
         with patch("protocol.time.monotonic", return_value=10):
             reader = client.recovery_reader()
         for args in [("run", "c"), ("verify", "c"), ("apply", "c"), ("plan", "c", "--task=-")]:

@@ -1,4 +1,5 @@
 """Parent-only CLI. Use python3 -I bridge.py in the selected project root."""
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -348,7 +349,7 @@ def attach_run_diagnosis(client, path, case, opts, failure):
         failure["run_diagnosis"] = {"decision": "unknown"}
 
 
-def dispatch(argv):
+def dispatch(argv, stack):
     require(not worker(), "recursive_call")
     action, case, opts = parse(argv)
     root = Path.cwd().resolve()
@@ -357,10 +358,10 @@ def dispatch(argv):
         return local_report(root, location(root), opts)
     path = location(root)
     if action in ("doctor", "enable", "disable"):
-        return setup(action, opts, root, path)
+        return setup(action, opts, root, path, stack)
     read_only = (action in READS | {"dashboard", "resume", "works", "list", "reflect", "capabilities"}
                  or (action == "plan" and "task" not in opts))
-    client = configured(root, path, read_only=read_only)
+    client = configured(root, path, stack, read_only=read_only)
     if action == "reflect":
         from reflection import reflect
         days = opts.get("days", "30")
@@ -435,7 +436,8 @@ def main():
         print(HELP)
         return 0
     try:
-        result = dispatch(sys.argv[1:])
+        with ExitStack() as stack:
+            result = dispatch(sys.argv[1:], stack)
         if isinstance(result, str):
             print(result)
             return 0

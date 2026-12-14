@@ -45,7 +45,7 @@ python3 -IB "$bridge" doctor --read-only
 
 | 判断 | 対応 |
 |---|---|
-| 自動復旧 | 一般の `TMPDIR`、`TEMP`、`TMP` が使えなければ順に次を試し、最後に `/tmp` と `/var/tmp` を確認します。プロジェクト内、Git 管理下、所有者や権限の条件を満たさない場所は候補から外します。読み取り専用の `status` が `busy` または `storage_error` を返したときだけ、同じ照会をもう一度試します。 |
+| 自動復旧 | 一般の `TMPDIR`、`TEMP`、`TMP`、`/tmp`、`/var/tmp` を順に確認します。どれも使えない場合は[案件保存先側の一時領域](#scratch)を確認します。プロジェクト内、Git 管理下、所有者や権限の条件を満たさない場所は使いません。読み取り専用の `status` が `busy` または `storage_error` を返したときだけ、同じ照会をもう一度試します。 |
 | 初回設定 | `HOME` と `CODEX_HOME` はプロジェクト外の絶対パスを使います。Python、Git、Codex CLI は信頼できる絶対パスのディレクトリから使えるようにし、必要なら `--bin` に Sol の絶対パス、一括導入なら `CODEX_HARNESS_BIN` にハーネスの絶対パスを指定します。専用の一時領域は `SOL_TMPDIR`、案件の永続領域は `SOL_STATE_DIR` です。明示した一時領域はほかの場所へ切り替えません。 |
 | 安全上停止 | 登録先や保存先の取り違え、権限不足、排他不可、ポリシーの読み込み失敗、実行中の競合を解消してから対象を再照合します。検査に必要なサンドボックスが使えない場合は保留します。保護を外したり、保存先を付け替えたり、モデルや更新処理を自動再実行したりしません。 |
 
@@ -53,6 +53,17 @@ python3 -IB "$bridge" doctor --read-only
 - `sol_probe: ok` なら `storage` と `locks` も確認しています。試験用のファイルで SQLite の作成・置換・更新・読み出しと排他を調べます。未作成の保存先は既存の親で試し、初回の `enable` で保存先を準備します。案件一覧は先頭 100 件までのエラーを確認します。`cases_checked` と `cases_total` が異なる場合、残りは未確認です。従来版では `sol_probe: unsupported`、Sol 側で未確認の項目は `untested` です。
 - サンドボックスの起動も確認する場合だけ `doctor --sandbox` を指定します。対応版で一時領域から `codex sandbox -P :workspace -- /usr/bin/true` を試し、`sandbox` に結果を返します。通常は `untested` です。診断コマンドが成功しても `unavailable` や `timeout` の機能には進めません。モデル、案件の検査やプロジェクトの全体検証は起動しません。
 - 新規登録ではホーム、実体のルート、実行ファイルの探索先、指定した専用の一時領域、保存先を記録します。`registration_bound: false` の旧登録は自動で書き換えません。設定変更や移行時は全処理を終え、元の履歴と新しい場所を確認してから `disable`、診断、再登録の順に進めます。
+
+<a id="scratch"></a>
+### `unsafe_tmpdir` が出たとき
+
+たとえば `/tmp/.git` が見える環境では、`/tmp` の下に本人専用のディレクトリを作っても同じ理由で停止します。空のディレクトリ、ファイル、リンクも `.git` として扱います。既存の `.git` を削除したり、権限を緩めたりしないでください。
+
+1. 開発対象のルートで `python3 -IB "$bridge" doctor --read-only` を実行します。外側の検証入口を指定している場合は同じ `--harness-root` を付けます。`runtime.full_check: outer` は入口の確認結果です。一時領域は `runtime.temporary` で別に確認します。
+2. `runtime.scratch_rejections` には候補名と理由だけが出ます。たとえば `{"/tmp":"git_managed","/var/tmp":"not_writable"}` なら、前者は自身か上位に `.git` があり、後者には書き込めません。`temporary: untested` は候補がある段階で、書き込みは試していません。`unavailable` は使える候補がない状態です。
+3. `SOL_TMPDIR` の指定も登録もない場合、最後の候補は `scratch_source: state` です。案件保存先が未作成なら、最も近い既存の親を確認します。本人所有で他者が書き込めず、プロジェクトと Git の外にある場合に限り、通常診断や作業のたびにその下に専用の一時ディレクトリを作り、終了時に片付けます。診断で案件保存先を作ったり、一時パスを登録に残したりしません。
+4. 初回の復旧で一時的に指定した `SOL_TMPDIR` だけが問題なら、その指定を外して再度読み取り診断を行います。専用領域が必要なら、拒否された場所の外にある、作成済みで本人だけが使える絶対パスを指定します。登録済みの場合は元の場所と接続を確認します。明示・登録済みの場所から自動では切り替えません。
+5. 通常の `doctor` が許可されていれば同じ設定で `temporary: ok` を確認します。失敗時は応答直下の `scratch_rejections` を確認します。`reason: sol_probe` の場合はハーネスの試し書き後に Sol 本体の検査で停止しています。保存・排他や検証入口の状態も確認してから有効化に進みます。
 
 <a id="registration"></a>
 ### `unsafe_home` が出たとき
@@ -405,6 +416,7 @@ python3 -I "$bridge" study "$C" --revision "$N" --request-id plan-1 \
 | `sol_unavailable`、`incompatible_sol` | 実行可能な絶対パス、`sol case capabilities --json` の v1・対応操作、モデルを確認 |
 | `not_enabled`、`wrong_project` | 作業場所、`CODEX_HOME`、`SOL_BRIDGE_DIR` を照合。ワークツリーや別のコピーは別対象 |
 | `unsafe_home`、`unsafe_state` | [登録先と保存先](#registration)を分け、`doctor --read-only` で確認 |
+| `unsafe_tmpdir`、`scratch_changed` | [一時領域の選択元と拒否理由](#scratch)を確認。登録済みの `SOL_TMPDIR` を別の場所に付け替えない |
 | `state_changed`、`home_changed` | 元の保存先への接続、`HOME` と `CODEX_HOME` を照合。空のディレクトリを作り直さない |
 | `full_check_unconfirmed`、4 | [外側の検証方法](#外側に検証スクリプトがある場合)と起動用シェルを確認。原本は未適用 |
 | `environment` | 対象ファイルの読み取り権限、接続と実行環境を確認し、同じ案件を `status` で再照合します。対応版の Sol では、開始前に一時的に読み取れなくなっただけなら計画と判断を保持します。処理は自動再送しません。 |

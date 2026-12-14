@@ -8,7 +8,8 @@ import tempfile
 
 from acceptance import FULL_HINT, inspect_verification
 from budget import lease, limits
-from protocol import Client, PLUGIN, Stop, dedicated_scratch, is_hash, require, search_path, sol_executable, temporary
+from protocol import (Client, PLUGIN, Stop, dedicated_scratch, is_hash, require, scratch_hint, search_path,
+                      sol_executable, storage_parent, temporary)
 from registration import (binding, check_directory, policy_home, project_identity, read_config,
                           registration, source, state_location)
 
@@ -16,9 +17,7 @@ from registration import (binding, check_directory, policy_home, project_identit
 def writable(directory, code):
     """Use an isolated sibling when the user hasn't enabled this installation yet."""
     try:
-        parent = directory
-        while not parent.exists():
-            parent = parent.parent
+        parent = storage_parent(directory)
         with tempfile.TemporaryDirectory(prefix=".bridge-probe-", dir=parent) as folder:
             test = Path(folder) / "trial"
             with test.open("xb") as stream:
@@ -28,7 +27,7 @@ def writable(directory, code):
         raise Stop(code) from exc
 
 
-def configured(root, path, *, read_only=False):
+def configured(root, path, stack, *, read_only=False):
     config, signature = registration(root, path)
     state = Path(config["state"])
     if not read_only:
@@ -38,7 +37,7 @@ def configured(root, path, *, read_only=False):
                     "storage_error")
     bounds = limits(config.get("limits", {}))
     client = Client(config["binary"], root, state, config["project_id"], config["timeout"],
-                    read_only=read_only, config=config)
+                    probes=None if read_only else stack, config=config)
     client.registration = signature
     client.limits = bounds
     return client
@@ -63,12 +62,15 @@ def full_check(root, config, client=None):
 
 def report(runtime, **details):
     runtime["full_check_execution"] = "untested"
+    hints = []
     if runtime.get("sol_binary") == "unavailable":
-        details["next"] = "登録した Sol の場所、実行権限と接続を確認してください"
-    elif runtime["full_check"] == "unconfirmed":
-        details["next"] = FULL_HINT
-    elif runtime.get("temporary") == "unavailable":
-        details["next"] = "作業前に SOL_TMPDIR の指定と接続を確認してください。書き込みは試していません"
+        hints.append("登録した Sol の場所、実行権限と接続を確認してください")
+    if runtime.get("temporary") == "unavailable":
+        hints.append(scratch_hint(runtime["scratch_rejections"]))
+    if runtime["full_check"] == "unconfirmed":
+        hints.append(FULL_HINT)
+    if hints:
+        details["next"] = "。".join(hints)
     elif details.get("read_only") and not details["enabled"]:
         details["next"] = "以前の登録があれば SOL_BRIDGE_DIR を照合してください。新規の場合は通常の doctor で確認します"
     return dict(runtime=runtime, **details)
@@ -80,8 +82,9 @@ def local_report(root, path, opts):
     if enabled:
         config = registration(root, path)[0]
         limits(config.get("limits", {}))
+        state = Path(config["state"])
     else:
-        state_location(root)
+        state = state_location(root)
         config = {}
     select_harness(config, opts, enabled)
     runtime = dict(installation="plugin" if PLUGIN else "global", registration_source=source(),
@@ -90,8 +93,8 @@ def local_report(root, path, opts):
                    storage="untested", locks="untested", sol_probe="untested", sandbox="untested", guard="untested")
     if enabled:
         runtime["sol_binary"] = "found" if sol_executable(Path(config["binary"]), root) else "unavailable"
-    scratch = dedicated_scratch(config)
-    runtime["temporary"] = "unavailable" if scratch is not None and not temporary(root, scratch, True) else "untested"
+    tmp, scratch = temporary(root, state, dedicated_scratch(config))
+    runtime.update(scratch, temporary="untested" if tmp else "unavailable")
     return report(runtime, read_only=True, enabled=enabled)
 
 
@@ -106,13 +109,7 @@ def diagnose(client, path, *, prepare=False, sandbox=False):
     runtime = dict(sol_probe="unsupported", sandbox="untested", temporary="ok", full_check=mode,
                    installation="plugin" if PLUGIN else "global", registration_source=source(),
                    storage="untested", locks="untested", registration="ok", guard="ok", home="ok")
-    if "scratch" in client.config or "SOL_TMPDIR" in os.environ:
-        runtime["scratch_source"] = "dedicated"
-    else:
-        first = next((os.environ[k] for k in ("TMPDIR", "TEMP", "TMP") if os.getenv(k)), None)
-        runtime["scratch_source"] = "system" if not first else "fallback"
-        if first and os.path.realpath(first) == client.env["TMPDIR"] and os.path.isabs(first):
-            runtime["scratch_source"] = "inherited"
+    runtime.update(client.scratch)
     for name in ("git", "codex"):
         runtime[name] = "ok" if shutil.which(name, path=client.env["PATH"]) else "unavailable"
     if "runtime_probe" in client.caps["features"]:
@@ -127,7 +124,9 @@ def diagnose(client, path, *, prepare=False, sandbox=False):
             runtime[name] = data[name]
         require(data["storage"] == "ok", "storage_error")
         require(data["locks"] == "ok", "locking_unavailable")
-        require(data["temporary"] == "ok", "unsafe_tmpdir")
+        if data["temporary"] != "ok":
+            raise Stop("unsafe_tmpdir", reason="sol_probe", **client.scratch,
+                       next="ハーネスの試し書き後に Sol の一時領域検査で停止しました。両者の権限と接続を確認してください")
         require(not prepare or is_hash(data["state_id"]), "storage_error")
         runtime["sol_probe"] = "ok"
         client.state_id = data["state_id"]
@@ -150,7 +149,7 @@ def publish(path, config):
             raise Stop("already_configured") from exc
 
 
-def setup(action, opts, root, path):
+def setup(action, opts, root, path, stack):
     enabled = path.exists()
     require(not path.is_symlink(), "unsafe_config")
     if action == "disable":
@@ -168,7 +167,7 @@ def setup(action, opts, root, path):
         require(same or action == "doctor", "already_configured")
         enabled = same
     if enabled:
-        client = configured(root, path)
+        client = configured(root, path, stack)
         if action == "enable":
             for name, value in opts.items():
                 if name not in ("bin", "harness-root"):
@@ -181,7 +180,7 @@ def setup(action, opts, root, path):
         state = state_location(root)
         timeout = int(opts.get("timeout", "900"))
         require(1 <= timeout <= 3600, "invalid_config", 2)
-        client = Client(Path(binary).resolve(), root, state, timeout=timeout)
+        client = Client(Path(binary).resolve(), root, state, timeout=timeout, probes=stack)
         client.limits = limits({k.removesuffix("-limit"): int(v) for k, v in opts.items()
                                 if k not in ("bin", "timeout", "sandbox", "harness-root")})
     select_harness(client.config, opts, enabled)
