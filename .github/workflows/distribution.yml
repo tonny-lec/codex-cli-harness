@@ -21,22 +21,18 @@ on:
 permissions:
   contents: read
 
+# Only supersede earlier pushes to the same development branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   package:
-    if: github.event_name == 'push'
     name: Build and test ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
-            target: darwin-arm64
-            codex: aarch64-apple-darwin
-            sha256: 3e43ec65bf306ff632639c68dda3be8569abae488898e5ac32fd33ddaf0338f1
-          - runner: macos-15-intel
-            target: darwin-x86_64
-            codex: x86_64-apple-darwin
-            sha256: 9e1e400b020b294c79b3b4ea9a29a7c55a87c7ad6a8d242cbda2ecb9a51a139d
           - runner: ubuntu-22.04-arm
             target: linux-arm64
             codex: aarch64-unknown-linux-musl
@@ -47,12 +43,14 @@ jobs:
             sha256: ce7f935d57c42f85e579062da33705e99bd1f88dd174d2abd866db077e63d22c
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
-    env:
+    env: &package-env
       TARGET: ${{ matrix.target }}
       CODEX_TRIPLE: ${{ matrix.codex }}
       CODEX_SHA256: ${{ matrix.sha256 }}
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_RELEASE_STRIP: symbols
-    steps:
+    steps: &package-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -71,13 +69,23 @@ jobs:
           echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
           rustc -vV
           cargo fetch --locked --target "$(rustc -vV | awk '/^host:/ {print $2}')"
-      - name: Run checks, build, and exercise plugin installation
+      - name: Run checks alongside the release build
         shell: bash
         run: |
           set -euo pipefail
-          ./.codex/verify.sh --fast
+          # Compile tests first so the two Cargo builds don't compete for every core.
+          cargo test --workspace --locked --offline --no-run
+          ./.codex/verify.sh --fast &
+          checks=$!
           export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/src --remap-path-prefix=$HOME=/builder"
-          cargo build --release --locked --offline
+          build_status=0
+          cargo build --release --locked --offline || build_status=$?
+          wait "$checks"
+          exit "$build_status"
+      - name: Test plugin installation and package the release
+        shell: bash
+        run: |
+          set -euo pipefail
           target/release/codex-harness --version
           python3 -B tests/plugin_install.py target/release/codex-harness
           python3 -B scripts/package.py archive out "$TARGET=target/release/codex-harness"
@@ -87,6 +95,26 @@ jobs:
           path: out/*.tar.gz
           if-no-files-found: error
           retention-days: 7
+
+  package-macos:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    name: Build and test ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: darwin-arm64
+            codex: aarch64-apple-darwin
+            sha256: 3e43ec65bf306ff632639c68dda3be8569abae488898e5ac32fd33ddaf0338f1
+          - runner: macos-15-intel
+            target: darwin-x86_64
+            codex: x86_64-apple-darwin
+            sha256: 9e1e400b020b294c79b3b4ea9a29a7c55a87c7ad6a8d242cbda2ecb9a51a139d
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env: *package-env
+    steps: *package-steps
 
   homebrew:
     name: Test published Homebrew formula on ${{ matrix.runner }}
