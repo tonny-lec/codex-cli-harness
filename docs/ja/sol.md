@@ -79,7 +79,7 @@ python3 -IB "$bridge" doctor --read-only
 
 `doctor --read-only --harness-root /absolute/path/to/outer` でも配置と引数の扱いを調べられます。Git ルートの確定は通常の診断と適用時に行います。どちらの診断でも `full_check_execution: untested` です。
 
-`full_check: unconfirmed` なら、外側のスクリプトで `--full` の受け取り方または起動用シェルを確認できていません。案件の照会や再開はできます。`apply` は承認要求や適用記録の作成より前に `full_check_unconfirmed` で停止し、原本を変更しません。引数の省略や `--fast` への切り替えは行いません。
+`full_check: unconfirmed` なら、外側のスクリプトで `--full` の受け取り方または起動用シェルを確認できていません。案件の照会や再開はできます。`apply` は承認要求や適用記録の作成より前に `full_check_unconfirmed` で停止し、原本を変更しません。引数の省略や `--fast` への切り替えは行いません。過去に適用済みの工程は `dashboard --work` と `resume --work` で引き続き確認できます。適用時の合格は履歴に残りますが、現在の確認ができない間は `unverified` として扱い、完了には数えません。
 
 外側の入口には、たとえば次のように明示的な分岐を置きます。`checks/fast.sh` と `checks/full.sh` は外側にある確認済みの検査に置き換えます。業務リポジトリへのファイル追加は不要です。既存の検査を変えるときは、対象範囲と実行権限を確認します。
 

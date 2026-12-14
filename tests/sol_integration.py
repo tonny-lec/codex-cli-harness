@@ -1149,6 +1149,8 @@ exit 0
         self.rid = self.effect("run", "--plan", self.pid)["run_id"]
         self.effect("review", "--run", self.rid)
         args = self.apply_args()
+        self.track(0, goal="外側の検査", steps=[dict(id="apply", kind="apply", name="適用", check="全体検証",
+                                                case=self.cid, run=self.rid)])
         calls = (self.tools / "calls").read_bytes()
         before = fingerprint(self.repo)
         refused = self.call(*args, expect=4)
@@ -1164,6 +1166,31 @@ exit 0
         self.assertEqual(preview["approval"]["target"]["command"], ["verify.sh", "--full"])
         result = self.call(*args, "--approval", "-", body=self.consent(preview))
         self.assertEqual(result["project"]["status"], "passed")
+        self.assertEqual(self.track(1, finish="checked")["status"], "completed")
+        # Old receipts must remain readable even if the current outer check cannot certify this tree.
+        working = verify.read_bytes()
+        verify.write_text("#!/bin/sh\ntouch ran\ncd dev && python3 -B check.py zero\n")
+        before = [fingerprint(tree) for tree in (self.repo, self.home, self.state)]
+        self.assertEqual(self.board()["counts"], {"unverified": 1})
+        resumed = self.call("resume", "zero", "--work", "--json")
+        self.assertNotEqual(resumed["status"], "completed")
+        self.assertEqual(resumed["deliverables"], [])
+        for row in (self.board("--step", "apply")["steps"][0], resumed["steps"][0]):
+            self.assertEqual((row["applied"], row["project"], row["historical"]), (True, "passed", True))
+            self.assertEqual(row["reason"], "full_check_unconfirmed")
+        self.assertEqual(self.track(2, finish="again", expect=4)["error"]["code"], "not_verified")
+        self.assertEqual(self.call(*args, expect=4)["error"]["code"], "application_recorded")
+        self.assertEqual(before, [fingerprint(tree) for tree in (self.repo, self.home, self.state)])
+        self.assertFalse((outer / "ran").exists())
+        verify.write_bytes(working)
+        verify.chmod(0o600)
+        self.assertEqual(self.board("--step", "apply")["steps"][0]["reason"], "full_check_required")
+        verify.chmod(0o700)
+        profile = outer / ".codex-harness-profile"
+        saved = profile.rename(outer / "detached-profile")
+        self.assertEqual(self.board("--step", "apply")["steps"][0]["reason"], "invalid_harness_root")
+        saved.rename(profile)
+        self.assertEqual(self.board()["status"], "completed")
         self.assertEqual((self.tools / "calls").read_bytes(), calls)
         self.assertFalse((self.repo / ".codex").exists())
 
