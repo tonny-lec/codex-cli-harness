@@ -181,6 +181,8 @@ def next_action(view):
             needed = "run"
         if needed and (not budget["remaining"] or not budget["stages"][needed]["remaining"]):
             return STAGES[needed] + "の試行枠がありません。追加実行せず親へ戻してください"
+    if op.get("status") == "interrupted" or op.get("reason") in ("timeout", "stalled"):
+        return "停止理由と進展を報告し、復旧案への明示承認を待ってください。再実行は Sol のみです"
     if (status in ("failed", "interrupted", "incomplete") or status.startswith("recheck_")
             or op.get("status") in ("failed", "partial", "interrupted")):
         return "失敗・中断・未確認箇所を照合し、再試行の根拠と残予算を確認してください"

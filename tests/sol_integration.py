@@ -63,10 +63,13 @@ if (base / "waiting").exists():
     if (base / "alive").exists():
         alive = (base / "alive").open("wb", buffering=0)
         alive.write(b"1")
-    with open(base / "waiting", "wb", buffering=0) as ready:
+    with open(base / "waiting", "wb", buffering=0) as ready, open(base / "release", "rb", buffering=0) as gate:
         ready.write(b"1")
-    with open(base / "release", "rb", buffering=0) as gate:
-        assert gate.read(1) == b"1"
+        while (signal := gate.read(1)) == b"r":
+            assert "return n or 8" in Path("amount.py").read_text()
+            print("SENSITIVE_TEST", flush=True)
+            ready.write(b"r")
+        assert signal == b"1"
 if (base / "hook").exists():
     import subprocess
     command = (base / "hook").read_text()
@@ -100,6 +103,8 @@ if kind == "inquiry":
     body = dict(answer="survey", cards=[
         dict(kind="finding", path=name, quote="return n or 8", text="0 is false"),
         dict(kind="hypothesis", path="", quote="", text="FALSE_LEAD")], edits=[name])
+    if "条件を限定して計画する" in prompt:
+        body["cards"].append(dict(kind="next", path="", quote="", text="0 と未指定を別々に検証"))
     if (base / "open-question").exists():
         body["cards"].append(dict(kind="open", path="", quote="", text="未確認の例"))
 elif kind == "compare":
@@ -220,18 +225,19 @@ class Workflow(unittest.TestCase):
         self.waiting = fifo("waiting")
         self.release = fifo("release")
 
-    def launch(self, command, approval):
+    def launch(self, command, approval, *, monitor=False):
         p = subprocess.Popen([sys.executable, "-IB", BRIDGE, *map(str, command), "--approval", "-"],
                              cwd=self.repo, env=self.env, stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         def cleanup():
             if p.poll() is None:
                 p.terminate()
             p.communicate(timeout=10)
         self.addCleanup(cleanup)
-        p.stdin.write(json.dumps(approval).encode())
-        p.stdin.close()
-        p.stdin = None
+        p.stdin.write(json.dumps(approval).encode() + b"\n")
+        if not monitor:
+            p.stdin.close()
+            p.stdin = None
         self.assertTrue(select.select([self.waiting], [], [], 15)[0], p.poll())
         self.assertEqual(os.read(self.waiting, 1), b"1")
         return p
@@ -529,6 +535,7 @@ sys.exit(p.returncode)
         proc.send_signal(signal.SIGTERM)
         out, err = proc.communicate(timeout=10)
         self.assertEqual((proc.returncode, json.loads(out)["error"]["code"]), (130, "interrupted"), err[:120])
+        self.assertEqual(json.loads(out)["diagnostic"]["layer"], "unknown")
         resumed = self.call("resume", self.cid, "--json")
         self.assertEqual(resumed["operation"]["status"], "interrupted")
         self.assertFalse(resumed["operation"]["metrics_complete"])
@@ -548,14 +555,223 @@ sys.exit(p.returncode)
         proc = self.launch(cmd, self.consent(self.call(*cmd, expect=3)))
         self.assertEqual(os.read(alive, 1), b"1")
         out, err = proc.communicate(timeout=10)
-        self.assertEqual((proc.returncode, json.loads(out)["error"]["code"]), (124, "timeout"), err[:100])
+        failure = json.loads(out)
+        self.assertEqual((proc.returncode, failure["error"]["code"]), (124, "timeout"), err[:100])
+        timing = failure["diagnostic"]
+        self.assertEqual((timing["action"], timing["layer"], timing["limit_seconds"]), ("study", "bridge", 2))
+        self.assertEqual(timing["stage"], "model")
+        self.assertGreaterEqual(timing["elapsed_ms"], 2000)
+        self.assertEqual(timing["last_progress"], "unknown")
         self.assertTrue(select.select([alive], [], [], 5)[0], "child kept its output open")
         self.assertEqual(os.read(alive, 1), b"")
         view = self.call("resume", self.cid, "--json")
         self.assertEqual(view["operation"]["status"], "interrupted")
+        self.assertIn("復旧案", view["next"])
         self.assertEqual(view["details"]["budget"]["remaining"], 1)
         self.assertEqual(view["details"]["budget"]["incomplete"], 1)
         self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_fixed_timeout_recovers_completed_checks_from_the_stopped_run(self):
+        self.start("--timeout", "2")
+        self.plan()
+        self.gate()
+        cmd = ["run", self.cid, "--revision", self.rev, "--request-id", "fixed-run", "--plan", self.pid]
+        proc = self.launch(cmd, self.consent(self.call(*cmd, expect=3)))
+        out, err = proc.communicate(timeout=10)
+        self.assertEqual(proc.returncode, 124, err)
+        failure = json.loads(out)
+        d = failure["diagnostic"]
+        self.assertEqual((d["action"], d["stage"], d["layer"]), ("run", "model", "bridge"))
+        self.assertEqual(d["last_progress"], {"passed": 2, "failed": 0})
+        self.assertEqual(failure["recovery"]["suggested"], "split")
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_model_deadline_has_its_own_limit_and_requires_fresh_recovery_consent(self):
+        self.start("--timeout", "10", "--budget", "2")
+        self.gate()
+        command = ["study", self.cid, "--revision", self.rev, "--request-id", "plan-1",
+                   "--question", "SENSITIVE_TEST", "--model-timeout", "1"]
+        proc = self.launch(command, self.consent(self.call(*command, expect=3)))
+        out, err = proc.communicate(timeout=10)
+        self.assertEqual(proc.returncode, 124, err[:100])
+        failure = json.loads(out)
+        diagnostic = failure["diagnostic"]
+        self.assertEqual((diagnostic["layer"], diagnostic["stage"], diagnostic["limit_seconds"]),
+                         ("sol", "model", 1))
+        self.assertEqual(failure["operation"]["reason"], "timeout")
+        self.assertNotIn("SENSITIVE_TEST", str(failure))
+        self.assertNotIn("fixture-approved", str(diagnostic))
+        self.call("status", self.cid, "--request-id", "plan-1")
+        self.assertEqual(self.call("resume", self.cid, "--json")["details"]["budget"]["remaining"], 1)
+        self.check_recovery("SENSITIVE_TEST", "context")
+
+    def test_check_timeout_is_not_the_model_or_bridge_deadline(self):
+        self.start("--timeout", "15")
+        with (self.repo / "check.py").open("a") as f:
+            f.write("if sys.argv[1] == 'normal':\n    import signal\n    signal.pause()\n")
+        self.change("refresh")
+        self.plan()
+        failure = self.effect("verify", "--plan", self.pid, "--check-timeout", "1", expect=124)
+        diagnostic = failure["diagnostic"]
+        self.assertEqual((diagnostic["layer"], diagnostic["stage"], diagnostic["limit_seconds"]),
+                         ("sol", "checks", 1))
+        self.assertEqual(diagnostic["last_progress"]["passed"], 1)
+        self.assertFalse((self.tools / "calls").exists())
+
+    def check_recovery(self, original, strategy):
+        base = ["study", self.cid, "--revision", self.rev, "--request-id", "plan-2", "--question"]
+        retry = [*base, "条件を限定して計画する"]
+        pending = self.call(*retry, expect=3)
+        self.assertTrue(pending["recovery"]["required"])
+        self.call(*retry, "--approval", "-", body=self.consent(pending), expect=3)
+        self.call(*base, original, "--recover", strategy, expect=4)
+        chosen = [*retry, "--recover", strategy]
+        preview = self.call(*chosen, expect=3)
+        self.assertEqual(preview["budget"]["retry_remaining"], 1)
+        approved = self.consent(preview, recovery=preview["recovery"]["digest"], reference="new-consent")
+        for bad in [self.consent(preview, reference="new-consent"), dict(approved, actor="rejected"),
+                    dict(approved, reference="fixture-approved"), dict(approved, recovery="0"*64)]:
+            self.call(*chosen, "--approval", "-", body=bad, expect=3)
+        other = "split" if strategy == "context" else "context"
+        self.call(*retry, "--recover", other, "--approval", "-", body=approved, expect=3)
+        self.call(*base, "別の依頼", "--recover", strategy, "--approval", "-", body=approved, expect=3)
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+        os.write(self.release, b"1")
+        done = self.call(*chosen, "--approval", "-", body=approved)
+        self.assertEqual(done["operation"]["reference"], "new-consent")
+        self.assertEqual(done["operation"]["request_id"], "plan-2")
+        step = next(row for row in done["data"]["items"] if row["kind"] == "next")
+        self.assertEqual((step["origin"], step["text"]), ("sol", "0 と未指定を別々に検証"))
+        replay = self.call(*chosen, "--approval", "-", body=approved)
+        self.assertTrue(replay["replayed"])
+        self.assertNotIn("recovery", replay)
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 2)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def monitored_study(self, window, maximum):
+        self.start("--timeout", "15", "--budget", "2")
+        self.gate()
+        args = ["study", self.cid, "--revision", self.rev, "--request-id", "plan-1",
+                "--question", "計画を提案", "--detail", "--wait", str(window), "--max-wait"]
+        rejected = self.call(*args, "16", expect=2)
+        self.assertEqual(rejected["maximum_seconds"], 15)
+        self.assertIn("next", rejected)
+        command = [*args, str(maximum)]
+        preview = self.call(*command, expect=3)
+        approval = self.consent(preview, monitor=preview["monitor"]["digest"])
+        self.call(*command, "--approval", "-", body=self.consent(preview), expect=1)
+        self.call(*args, "14", "--approval", "-", body=approval, expect=1)
+        self.assertFalse((self.tools / "calls").exists())
+        return self.launch(command, approval, monitor=True)
+
+    def notification(self, process, expected):
+        self.assertTrue(select.select([process.stderr], [], [], 10)[0], "no monitoring decision")
+        line = process.stderr.readline()
+        self.assertNotIn(b"fixture-approved", line)
+        event = json.loads(line)
+        self.assertEqual(event["decision"], expected, event)
+        return event
+
+    def test_quiet_study_can_continue_in_place_after_parent_investigation(self):
+        proc = self.monitored_study(2, 8)
+        event = self.notification(proc, "investigate")
+        self.assertEqual(event["activity"]["model_calls"], 1)
+        self.assertEqual(event["last_progress"], "unknown")
+        proc.stdin.write(json.dumps({"continue": event["probe"]}).encode() + b"\n")
+        self.notification(proc, "extended")
+        quiet = self.notification(proc, "investigate")
+        self.assertGreaterEqual(quiet["elapsed_ms"], 2000)
+        os.write(self.release, b"1")
+        out, err = proc.communicate(timeout=10)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertEqual(json.loads(out)["data"]["answer"], "survey")
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+        self.assertEqual(self.call("history", self.cid)["data"]["total"], 1)
+
+    def test_quiet_study_without_a_decision_stops_without_claiming_a_loop(self):
+        proc = self.monitored_study(2, 8)
+        self.notification(proc, "investigate")
+        out, err = proc.communicate(timeout=10)
+        self.assertEqual(proc.returncode, 124, err)
+        failure = json.loads(out)
+        self.assertEqual(failure["error"]["code"], "timeout")
+        diagnostic = failure["diagnostic"]
+        self.assertEqual((diagnostic["stage"], diagnostic["activity"]["model_calls"]), ("model", 1))
+        self.assertEqual((diagnostic["last_progress"], diagnostic["limit_seconds"]), ("unknown", 2))
+        self.assertNotIn("repeat", diagnostic)
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+
+    def test_approved_recovery_does_not_reset_unresolved_attempts(self):
+        self.start("--budget", "5")
+        self.gate()
+        for i in (1, 2):
+            command = ["study", self.cid, "--revision", self.rev, "--request-id", f"plan-{i}",
+                       "--question", f"条件{i}の検証", "--model-timeout", "1"]
+            if i == 2:
+                command += ["--recover", "context"]
+            preview = self.call(*command, expect=3)
+            auth = self.consent(preview, reference=f"permission-{i}")
+            if i == 2:
+                auth["recovery"] = preview["recovery"]["digest"]
+            proc = self.launch(command, auth)
+            out, err = proc.communicate(timeout=10)
+            self.assertEqual(proc.returncode, 124, err)
+            self.rev = json.loads(out)["revision"]
+        refusal = self.change("study", "--request-id", "plan-3", "--question", "変更",
+                              "--recover", "split", expect=4)
+        self.assertEqual(refusal["error"]["code"], "retry_limit")
+        self.assertEqual(refusal["budget"]["remaining"], 3)
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 2)
+
+    def test_checkpoints_extend_the_same_run_without_parent_input(self):
+        self.start("--timeout", "15")
+        self.plan()
+        self.gate()
+        cmd = ["run", self.cid, "--plan", self.pid, "--revision", self.rev, "--request-id", "build",
+               "--wait", "4", "--max-wait", "10"]
+        preview = self.call(*cmd, expect=3)
+        approval = self.consent(preview, monitor=preview["monitor"]["digest"])
+        proc = self.launch(cmd, approval)
+        event = self.notification(proc, "extended")
+        self.assertGreater(event["last_progress"]["passed"], 0)
+        self.assertGreater(self.notification(proc, "investigate")["elapsed_ms"], 4000)
+        os.write(self.release, b"1")
+        out, err = proc.communicate(timeout=10)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertEqual(json.loads(out)["verification"]["status"], "passed")
+        self.assertTrue(self.call(*cmd, "--approval", "-", body=approval)["replayed"])
+        self.assertEqual(self.call("history", self.cid)["data"]["total"], 1)
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_repeat_without_findings_stops_live_worker_before_recovery(self):
+        proc = self.monitored_study(3, 10)
+        self.notification(proc, "investigate")
+        for seq, result in enumerate([1, 2, 0, 0, 0], 1):
+            # Each read produces output. The independent observation records whether it taught us anything.
+            os.write(self.release, b"r")
+            self.assertTrue(select.select([self.waiting], [], [], 5)[0], proc.poll())
+            self.assertEqual(os.read(self.waiting, 1), b"r")
+            observation = dict(seq=seq, kind="read", work=7, result=result)
+            proc.stdin.write(json.dumps(observation).encode() + b"\n")
+            if result:
+                self.notification(proc, "extended")
+        out, err = proc.communicate(timeout=10)
+        self.assertEqual(proc.returncode, 4, err)
+        self.assertNotIn(b"SENSITIVE_TEST", out + err)
+        failure = json.loads(out)
+        self.assertEqual(failure["error"]["code"], "loop_detected")
+        report = failure["diagnostic"]
+        self.assertEqual(report["repeat"], {"kind": "read", "work": 7, "count": 3})
+        self.assertEqual(report["last_progress"]["result"], 2)
+        self.assertEqual(failure["recovery"]["state"], "awaiting_approval")
+        self.assertTrue(failure["recovery"]["reason"])
+        self.assertEqual(self.call("status", self.cid, "--request-id", "plan-1")["operation"]["status"],
+                         "interrupted")
+        self.check_recovery("計画を提案", "split")
+        refused = self.change("study", "--question", "追加", "--request-id", "extra", expect=4)
+        self.assertEqual(refused["error"]["code"], "case_budget")
 
     def test_terminal_disconnection_reaches_the_worker(self):
         self.call("enable", "--bin", SOL)
@@ -1190,6 +1406,24 @@ sys.exit(p.returncode)
         result = self.change("plan", "--task", "-", body=task, expect=2)
         self.assertEqual(result["error"]["code"], "policy_blocked")
         self.assertFalse((self.tools / "calls").exists())
+
+    def test_original_check_timeout_never_offers_a_second_application(self):
+        self.start("--timeout", "3")
+        self.plan()
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.effect("review", "--run", self.rid)
+        self.verify.write_text('#!/usr/bin/env python3\nimport signal\nprint("SENSITIVE_TEST",flush=True)\nsignal.pause()\n')
+        cmd = self.apply_args()
+        approval = self.consent(self.call(*cmd, expect=3))
+        result = self.call(*cmd, "--approval", "-", body=approval, expect=124)
+        self.assertTrue(result["applied"])
+        self.assertEqual(result["project"]["status"], "timeout")
+        self.assertNotIn("SENSITIVE_TEST", str(result))
+        self.assertEqual(result["diagnostic"]["action"], "project_check")
+        self.assertEqual(result["diagnostic"]["limit_seconds"], 3)
+        self.assertEqual((self.repo / "amount.py").read_text(), FIX)
+        blocked = self.call(*cmd, "--approval", "-", body=approval, expect=4)
+        self.assertEqual(blocked["error"]["code"], "application_recorded")
 
     def test_manual_review_and_project_failure_are_not_success(self):
         self.candidate()

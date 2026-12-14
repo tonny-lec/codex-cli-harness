@@ -12,8 +12,9 @@ HERE = Path(__file__).resolve()
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE.parent))
 from protocol import (Client, COMMANDS, EFFECTS, MODEL, Stop, count, decode, digest, ident, is_hash, regular,
-                      require, sha, worker)
+                      require, sha, timing, worker)
 from budget import admit, lease, limits
+from monitor import Monitor, prepare_recovery, proposal, stopped_progress
 
 READS = {"show", "history", "checks", "artifacts", "status", "draft"}
 OPTIONS = {
@@ -45,6 +46,7 @@ HELP = """Sol 連携   選択したプロジェクトのルートで実行
   study|compare 案件ID --revision 版 --request-id ID --question 質問
   study のみ --independent 参照ID で独立性を確認済みの調査を最大2件まで並行
   run|verify|review 案件ID --revision 版 --request-id ID --plan 計画ID または --run 実行ID
+  実行の監視  --wait 初回秒数 [--max-wait 総秒数]    停止後の復旧  --recover context|split
   apply 案件ID --revision 版 --plan 計画ID --run 実行ID
 承認対象は初回に終了3。同じ引数と --approval - で確認した承認 JSON を標準入力から渡します。
 その他の操作と引数は sol case v1 に準拠。対象は起動ディレクトリ。進捗・再開以外は JSON 出力。"""
@@ -61,7 +63,7 @@ def parse(argv):
     if action not in READS | NO_CASE | {"dashboard", "resume"}:
         allowed.add("revision")
     if action in EFFECTS:
-        allowed.update(("request-id", "approval"))
+        allowed.update(("request-id", "approval", "wait", "max-wait", "recover"))
         if action != "verify":
             allowed.update(("effort", "model-timeout"))
         if action in ("run", "verify"):
@@ -90,6 +92,13 @@ def parse(argv):
         require(opts.get("question", "").strip() not in ("", "-"), "question_required", 2)
     if "independent" in opts:
         require(ident(opts["independent"]), "invalid_reference", 2)
+    require("max-wait" not in opts or "wait" in opts, "invalid_wait", 2)
+    for key in ("wait", "max-wait"):
+        if key in opts:
+            v = opts[key]
+            require(v.isascii() and v.isdecimal() and len(v) <= 4 and 1 <= int(v) <= 3600, "invalid_wait", 2)
+    if "recover" in opts:
+        require(opts["recover"] in ("context", "split"), "invalid_recovery", 2)
     if action == "track":
         revision = opts.get("revision", "")
         require(revision.isascii() and revision.isdecimal() and len(revision) <= 16, "revision_required", 2)
@@ -105,30 +114,40 @@ def arguments(opts):
     for key, val in opts.items():
         if key in FLAGS:
             result.append("--" + key)
-        elif key not in ("approval", "independent"):
+        elif key not in ("approval", "independent", "wait", "max-wait", "recover"):
             for item in val if isinstance(val, list) else [val]:
                 result.append("--" + key + "=" + str(item))
     return result
 
 
-def stdin_json(limit):
+def stdin_json(limit, *, line=False):
     require(not sys.stdin.isatty(), "stdin_required", 2)
-    deadline = time.monotonic() + 10
+    started = time.monotonic()
+    deadline = started + 10
     raw = bytearray()
     while len(raw) <= limit:
         wait = max(0, deadline - time.monotonic())
-        require(wait and select.select([sys.stdin], [], [], wait)[0], "stdin_timeout", 124)
-        chunk = os.read(sys.stdin.fileno(), limit + 1 - len(raw))
-        if not chunk:
+        if not wait or not select.select([sys.stdin], [], [], wait)[0]:
+            elapsed = round((time.monotonic() - started) * 1000)
+            raise Stop("stdin_timeout", 124, diagnostic=timing(sys.argv[1], elapsed, 10, stage="stdin"))
+        # In monitored mode leave every subsequent line on the parent's pipe.
+        chunk = os.read(sys.stdin.fileno(), 1 if line else limit + 1 - len(raw))
+        if not chunk or (line and chunk == b"\n"):
             break
         raw.extend(chunk)
     require(0 < len(raw) <= limit, "input_size", 2)
     return decode(raw)
 
 
-def consent(client, target, *, resolution=False, independent=None):
-    value = stdin_json(4096)
+def consent(client, target, *, resolution=False, independent=None, monitor=None, recovery=None, prior_refs=()):
+    value = stdin_json(4096, line=bool(monitor))
     expected = {"actor", "reference", "digest"}
+    if recovery:
+        require(isinstance(value, dict) and value.get("actor") == "human" and recovery.get("digest")
+                and value.pop("recovery", None) == recovery["digest"]
+                and value.get("reference") not in prior_refs, "recovery_approval_required", 3)
+    if monitor:
+        require(isinstance(value, dict) and value.pop("monitor", None) == monitor["digest"], "approval_mismatch")
     if independent:
         require(isinstance(value, dict) and value.pop("independent", None) == independent, "approval_mismatch")
     if resolution:
@@ -158,15 +177,33 @@ def settings(action, opts, caps):
 
 def effect(client, path, action, case, opts):
     chosen = settings(action, opts, client.caps)
+    maximum = int(opts.get("max-wait", client.timeout))
+    window = int(opts.get("wait", maximum))
+    if not window <= maximum <= client.timeout:
+        raise Stop("invalid_wait", 2, maximum_seconds=client.timeout,
+                   next="初回と総時間を登録上限内に収めるか、作業の分割を提案してください")
     args = arguments(opts)
-    preview = client.call(action, case, *args, preview=True)
+    preview = client.call(action, case, *args, preview=True, request_id=opts["request-id"])
+    approval = preview["approval"]
+    if "wait" in opts:
+        bounds = dict(window_seconds=window, maximum_seconds=maximum)
+        preview["monitor"] = dict(bounds, digest=digest([approval["digest"], bounds]))
+    independent = opts.get("independent")
     if preview["replayed"]:
         if "approval" in opts:
-            auth = consent(client, dict(target={"action": action}, digest=preview["approval"]["digest"]),
-                           independent=opts.get("independent"))
+            prior_refs = ()
+            if "recover" in opts:
+                history = client.history(case, preview["revision"])
+                index = next((i for i, op in enumerate(history) if op["id"] == preview["operation"]["id"]), None)
+                require(index is not None, "incomplete_history")
+                prior_refs = prepare_recovery(preview, history[index + 1:], action, opts)
+            auth = consent(client, dict(target={"action": action}, digest=approval["digest"]),
+                           independent=independent, monitor=preview.get("monitor"),
+                           recovery=preview.get("recovery"), prior_refs=prior_refs)
             require(preview["operation"]["reference"] == auth["reference"], "approval_mismatch")
+        preview.pop("recovery", None)
+        preview.pop("monitor", None)
         return confirmed(preview, action, opts, chosen)
-    approval = preview["approval"]
     require(preview["outcome"] == "incomplete" and preview["status"] == "awaiting_approval"
             and approval["required"] and is_hash(approval["digest"]), "missing_preview")
     target = approval["target"]
@@ -205,17 +242,37 @@ def effect(client, path, action, case, opts):
     if action == "review":
         from acceptance import screen_review
         screen_review(client, preview)
-    independent = opts.get("independent")
     if independent:
         require(action == "study" and client.limits["jobs"] == 2, "parallel_disabled", 2)
         preview["independent"] = independent
-    preview["budget"] = admit(client, target)
+    history = client.history(case, target["revision"])
+    preview["budget"] = admit(client, target, history)
+    prior_refs = prepare_recovery(preview, history, action, opts)
     if "approval" not in opts:
         return preview
-    human = consent(client, approval, independent=independent)
+    human = consent(client, approval, independent=independent, monitor=preview.get("monitor"),
+                    recovery=preview.get("recovery"), prior_refs=prior_refs)
     files = scope["data"]["files"] if independent else None
+    monitor = Monitor(client, target, window, maximum) if "wait" in opts else None
     with lease(path, action, client, case, files, independent):
-        result = client.call(action, case, *args, "--approval", "-", body=json.dumps(human).encode())
+        started = time.monotonic()
+        try:
+            result = client.call(action, case, *args, "--approval", "-", body=json.dumps(human).encode(),
+                                 monitor=monitor, request_id=opts["request-id"])
+        except KeyboardInterrupt as exc:
+            now = time.monotonic()
+            data = monitor.report(now) if monitor else timing(action, round((now - started) * 1000), maximum)
+            # A signal alone does not establish who stopped the process or why.
+            data["layer"] = "unknown"
+            raise Stop("interrupted", 130, diagnostic=data,
+                       recovery=proposal("interrupted", data["last_progress"] != "unknown")) from exc
+        except Stop as exc:
+            if exc.status in (124, 130):
+                data = exc.output.get("diagnostic", {})
+                if not monitor and data.get("layer") == "bridge" and data["action"] == action:
+                    stopped_progress(client, target, data)
+                exc.output.setdefault("recovery", proposal(str(exc), data.get("last_progress", "unknown") != "unknown"))
+            raise
     return confirmed(result, action, opts, chosen, human, target)
 
 
@@ -410,7 +467,8 @@ def main():
     except (OSError, KeyError, ValueError, TypeError, IndexError, AttributeError, RecursionError):
         result, code = Stop("environment_or_protocol").output, 1
     if code and sys.argv[1:2] in (["dashboard"], ["resume"]):
-        result = dict(status="unknown", error=result["error"], next="照会に失敗しました。対象と終了理由を確認してください")
+        result = dict(status="unknown", error=result["error"], next="照会に失敗しました。対象と終了理由を確認してください",
+                      **({"diagnostic": result["diagnostic"]} if "diagnostic" in result else {}))
     print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
     return code
 

@@ -97,7 +97,7 @@ pub fn handle_start(input: &HookInput, codex_home: &Path, started: Instant) -> H
             "$sol"
         };
         let context = format!(
-            "Sol parent mode here. Use {skill} for development, progress and resume. Questions stay read-only. Verify scope and consent. Report unavailable Sol. Direct work requires an explicit request. Workers never delegate."
+            "Sol parent mode here. Use {skill} for development, progress and resume. Delegate technical planning and work to Sol. Questions stay read-only. Verify scope and consent. Report stops and await explicit recovery approval. Never take over. Workers never delegate."
         );
         return HookOutput::json_stdout(
             serde_json::json!({

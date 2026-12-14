@@ -34,8 +34,8 @@
 
 | 試験 | 対象と限界 |
 | --- | --- |
-| [`sol_hooks.rs`](../../crates/codex-harness/tests/sol_hooks.rs)・[`sol_protocol.py`](../../tests/sol_protocol.py) | `--fast` と `--full` に含む。Sol 未導入、非互換、不正 JSON、再帰、親と子の案内と保護、記録の重複・欠測・停止、依存・失効、版の競合、100 工程の差分と破損を調べる。保存先は一時領域。 |
-| [`sol_integration.py`](../../tests/sol_integration.py) | 別途用意した Sol CLI、Git、本物の検査と固定の Codex 代役。承認と再送、保護対象、独立検査、レビュー、原本の変更、適用中断、検証失敗、再開、並列調査、集計、別の作業ツリー、連続適用と完了後の失効を確認する。代役から OS の隔離の強さは測れない。 |
+| [`sol_hooks.rs`](../../crates/codex-harness/tests/sol_hooks.rs)・[`sol_protocol.py`](../../tests/sol_protocol.py) | `--fast` と `--full` に含む。Sol 未導入、非互換、不正 JSON、再帰、親と子の案内と保護、記録の重複・欠測・停止、依存・失効、版の競合、100 工程の差分と破損を調べる。時刻を制御し、監視時の延長、上限、重複した観測、進展不明を区別する。保存先は一時領域。 |
+| [`sol_integration.py`](../../tests/sol_integration.py) | 別途用意した Sol CLI、Git、本物の検査と固定の Codex 代役。承認と再送、保護対象、独立検査、レビュー、原本の変更、適用中断、検証失敗、再開、並列調査、集計、別の作業ツリー、連続適用と完了後の失効を確認する。[監視と復旧](sol.md#monitor)は同じプロセスの継続、層ごとの時間切れ、反復停止、拒否、変更した依頼への新しい承認と残枠を確認する。代役から OS の隔離の強さや実モデル内部の活動は測れない。 |
 | [`sol_codex.py`](../../tests/sol_codex.py) | 実際の Codex CLI の接続先を一時環境のループバックに限定した固定応答。登録前後と子での案内、親の指示、配布したスキルでの処理、解除、100 工程のツール出力と次の要求サイズを確認する。フックの信頼を自動承認しない。 |
 | [`sol_progress_experiment.py`](../../tests/sol_progress_experiment.py) | Phase 6 と同じ案件の照会、3〜100 工程の合成計画、失敗、変更・不変時、別端末、長期履歴の比較。時間、バイト、文字、子プロセス、任意の語彙を使った推定を分ける。 |
 | [`sol_experiment.py`](../../tests/sol_experiment.py) | 固定編集での 5 構成、同一の計算を使う直列・並列の比較。モデルの正答率、実費、人の判断時間は分からない。 |

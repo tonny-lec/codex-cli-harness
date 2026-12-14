@@ -153,6 +153,7 @@ enabled = false
     # the deterministic local editing program defined by the integration test.
     subprocess.run([sys.executable, "-IB", ROOT / "tests/sol_integration.py", "--sol", sol, "--bridge", bridge,
                     "Workflow.test_full_flow_replay_and_project_check",
+                    "Workflow.test_repeat_without_findings_stops_live_worker_before_recovery",
                     "Workflow.test_work_is_bound_to_evidence_and_final_tree",
                     "Workflow.test_parallel_disjoint_cases_only_and_recover_just_one",
                     "Workflow.test_reflect_mixed_cases_and_replay_without_writes"],
