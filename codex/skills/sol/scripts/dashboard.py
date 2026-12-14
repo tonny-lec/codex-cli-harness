@@ -1,5 +1,6 @@
 """Bounded views over current public records. No prompts, logs or second case store."""
 from collections import Counter
+import re
 
 from acceptance import BOUND, receipt
 from budget import retry_remaining, usage
@@ -82,6 +83,80 @@ def summarize_op(op, state, active=None):
         "approval_recorded": bool(is_hash(op["approval_digest"]) and ident(op["reference"]))}
 
 
+def pending_regressions(task, rows):
+    """Match the whole contract, including private rows, before naming public checks."""
+    expected, pending, seen = [], [], set()
+    for check in task["checks"]:
+        name = check["id"]
+        kinds = check.keys() & {"red", "replay", "post"}
+        if len(kinds) > 1 or name in seen or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
+            return None
+        seen.add(name)
+        private = "holdout" in check
+        kind = next(iter(kinds), "control")
+        if kind in ("red", "control"):
+            expected.append((name, kind, private, "before", "passed"))
+        if kind == "replay":
+            expected.append((name, kind, private, "replay", "not_run"))
+        expected.append((name, kind, private, "after", "not_run"))
+        if not private and kind in ("red", "replay"):
+            pending.append(name)
+    observed = [(r["id"], r["kind"], r["holdout"], r["phase"], r["status"]) for r in rows]
+    return pending if Counter(expected) == Counter(observed) else None
+
+
+def run_diagnosis(client, state, history, budget, task, rows):
+    """A later study can change the case budget without replacing the current run."""
+    run = next((op for op in history if op["action"] == "run"), None)
+    if (not run or not current(run, state) or run["status"] != state["status"]
+            or run["status"] not in ("failed", "interrupted")):
+        return None
+    remaining = dict(case=budget["remaining"], run=budget["stages"]["run"]["remaining"],
+                     target=retry_remaining(client, history, run))
+    stage = state["stage"]
+    result = dict(case_id=state["case_id"], plan_id=state["plan_id"], run_id=run["run_id"],
+                  request_id=run["request_id"], stage=stage, status="incomplete",
+                  remaining=remaining, decision="inspect_run")
+    if stage == "before":
+        result["decision"] = "inspect_baseline"
+    elif stage == "checks":
+        result["decision"] = "inspect_checks"
+    elif (stage == "model" and run["reason"] == "timeout" and run["metrics_complete"]
+          and run.get("candidate") is None and state["candidate_sha256"] is None):
+        result["decision"] = "inspect_timeout"
+        # A later attempt can follow a failed candidate whose checks already ran.
+        if state["attempt"] == run["model_calls"] == 1 and run.get("attempt_count") in (None, 1):
+            pending = pending_regressions(task, rows)
+            if pending is not None:
+                result["pending"] = pending
+                if len(pending) > 1 and remaining["case"] and remaining["run"]:
+                    result.update(decision="isolate_regression", focus=pending[0])
+    return result
+
+
+def recovery_action(diagnosis, run):
+    left = diagnosis["remaining"]
+    text = "同じ案件の実装は未完了。"
+    if not left["case"] or not left["run"]:
+        text += "案件または実装の上限に達しました。追加実行を保留。"
+    elif not left["target"]:
+        text += "同じ計画の上限に達しました。再実行を停止。"
+    action = diagnosis["decision"]
+    if action == "isolate_regression":
+        text += (f"候補作成が時間切れ。回帰検査 {diagnosis['focus']} を単独で検証できる場合に限り、"
+                 "残りの要件と検査を保持して Sol に分割・再計画を依頼する案を示してください")
+    else:
+        text += {
+            "inspect_timeout": "候補作成が時間切れ。実行環境と計画の対象範囲を照合してください",
+            "inspect_baseline": "変更前の検査が停止。再現条件と検査環境を照合してください",
+            "inspect_checks": "候補検査の未達・未実施の行を checks で確認してください",
+            "inspect_run": "実行記録と停止箇所を照合してください",
+        }[action]
+    if run["status"] == "interrupted" or run["reason"] in ("timeout", "stalled"):
+        text += "。復旧案への明示承認を待ってください。再実行は Sol のみです"
+    return text
+
+
 def details(client, state):
     case, revision = state["case_id"], state["revision"]
 
@@ -120,6 +195,8 @@ def details(client, state):
         result["manual"] = [short(x) for x in plan["manual"][:4]]
     if state["plan_valid"] and state["run_id"] and state["status"] != "running":
         rows = read("checks", "--run", state["run_id"])["rows"]
+        if state["status"] in ("failed", "interrupted"):
+            result["run_diagnosis"] = run_diagnosis(client, state, history, result["budget"], plan["task"], rows)
         result["phases"] = {group: dict(Counter(row["status"] for row in rows
                             if (row["holdout"] if group == "holdout" else row["phase"] == group)))
                             for group in ("before", "after", "replay", "holdout")}
@@ -166,6 +243,12 @@ def next_action(view):
     if status == "running" or op.get("status") == "running":
         return "完了または重要な変化を待ち、同じ依頼の status を確認してください"
     details = view.get("details")
+    if view.get("run_diagnosis"):
+        return recovery_action(view["run_diagnosis"], details["latest"]["run"])
+    if status in ("failed", "interrupted") and view["run_id"]:
+        if details:
+            return "実装は未完了です。履歴と現行の計画・実行を照合できません。再実行を保留してください"
+        return "実装は未完了です。再実行せず resume で同じ案件の実行記録と残り枠を照合してください"
     if details:
         budget = details["budget"]
         if budget.get("retry_remaining") == 0:
@@ -227,6 +310,9 @@ def dashboard(client, path, case, resume):
         view["operation"].update({k: op.get(k) for k in ("findings", "unchecked_count", "omitted")})
     if resume:
         view["details"] = details(client, state)
+        diagnosis = view["details"].pop("run_diagnosis", None)
+        if diagnosis and view["project"]["status"] == "not_recorded":
+            view["run_diagnosis"] = diagnosis
         op = view["operation"]
         if op and op["current"] is None and op["status"] in ("succeeded", "partial"):
             latest = view["details"]["latest"].get(op["action"])
@@ -260,6 +346,12 @@ def render(view):
     if "details" in view:
         d = view["details"]
         budget = d["budget"]
+        if "run_diagnosis" in view:
+            diagnosis = view["run_diagnosis"]
+            left = diagnosis["remaining"]
+            out.append(f"実装の停止箇所  {diagnosis['stage'] or '不明'}  実装残り {left['run']}  同じ計画の残り {left['target']}")
+            if diagnosis.get("pending"):
+                out.append("未実施の回帰検査  " + "  ".join(diagnosis["pending"]))
         out.append(f"案件の試行枠  残り {budget['remaining']} / {budget['limit']}  "
                    f"途中記録 {budget['incomplete']} 件  同時実行上限 {budget['jobs']}")
         if d["latest"]:
