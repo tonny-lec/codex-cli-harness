@@ -9,7 +9,7 @@
 <a id="start"></a>
 ## 最初の導入
 
-macOS / Linux、Git、Bash、Python 3.10 以上（標準の sqlite3 を含む）、Codex CLI を使います。環境診断には [Sol 192df1f](https://github.com/tonny-lec/sol-dev-harness/tree/192df1fd1ad4a4776c443f5c750f2308de056f68) と Codex CLI 0.177.4 を使用しました。従来の [Sol 60bd075](https://github.com/tonny-lec/sol-dev-harness/tree/60bd0752172bdcb31265b6a9df79494e4183721f) でも基本操作を確認しています。Sol は独立した配布元で利用条件を確認し、開発対象の外に置いてください。ハーネスには同梱しません。
+macOS / Linux、Git、Bash、Python 3.10 以上（標準の sqlite3 を含む）、Codex CLI を使います。環境診断には [Sol f1b5edd](https://github.com/tonny-lec/sol-dev-harness/tree/f1b5edde731b45429386d181b0dfcfff59c95afa) と Codex CLI 0.177.4 を使用しました。従来の [Sol 60bd075](https://github.com/tonny-lec/sol-dev-harness/tree/60bd0752172bdcb31265b6a9df79494e4183721f) でも基本操作を確認しています。Sol は独立した配布元で利用条件を確認し、開発対象の外に置いてください。ハーネスには同梱しません。
 
 1. [開発の準備](../../CONTRIBUTING.md)に従い Rust と依存物を用意します。以下はこのリポジトリのルートで実行します。一時的に試す場合は新しいシェルで先に `export CODEX_HOME="$(mktemp -d)"` を実行します。通常のログイン情報はコピーしません。登録と診断にはモデルを使いません。
 2. 公開版と一括導入版のフックが同時に動かない環境で実行します。`catalog` は未作成の保存先にします。出力先はプロジェクトの外です。
@@ -33,7 +33,15 @@ codex plugin add harness@harness-local
 
 ### 作業開始前の確認
 
-`doctor` は登録前にも使えます。登録後は同じルートで `python3 -I "$bridge" doctor` を実行します。返る JSON の `runtime` と、失敗時の `error.code`、`next` を確認します。
+作業するプロジェクトのルートで実行します。`bridge` は導入した `codex/skills/sol/scripts/bridge.py` の絶対パスです。まず登録の有無と場所だけを知りたい場合は、次の照会から始めます。
+
+```bash
+python3 -IB "$bridge" doctor --read-only
+```
+
+この照会はファイルを作成・変更せず、Git、ポリシー検査、Sol、モデル、検証スクリプトを起動しません。`runtime.registration` は照合できたときに `matched`、登録がないときに `missing` です。`sol_binary: found` は実行ファイルの存在と実行権限を確認した結果です。`untested` は未確認です。権限や保存先の不一致は `error.code` と `next` で確認します。登録ファイルの内容や個人のパスは表示しません。
+
+通常の `doctor` は登録前にも使えます。登録後は同じルートで `python3 -I "$bridge" doctor` を実行します。ポリシーと Sol を呼び出し、一時ファイルを作って保存や排他を試します。`--read-only` と `--bin`、`--sandbox` は併用できません。
 
 | 判断 | 対応 |
 |---|---|
@@ -46,11 +54,46 @@ codex plugin add harness@harness-local
 - サンドボックスの起動も確認する場合だけ `doctor --sandbox` を指定します。対応版で一時領域から `codex sandbox -P :workspace -- /usr/bin/true` を試し、`sandbox` に結果を返します。通常は `untested` です。診断コマンドが成功しても `unavailable` や `timeout` の機能には進めません。モデル、案件の検査やプロジェクトの全体検証は起動しません。
 - 新規登録ではホーム、実体のルート、実行ファイルの探索先、指定した専用の一時領域、保存先を記録します。`registration_bound: false` の旧登録は自動で書き換えません。設定変更や移行時は全処理を終え、元の履歴と新しい場所を確認してから `disable`、診断、再登録の順に進めます。
 
+<a id="registration"></a>
+### `unsafe_home` が出たとき
+
+`reason` が `git_managed` なら登録先かその上位に `.git` があります。`in_project` は開発対象の中、`symlink` は登録ディレクトリ自体がリンク、`relative` は空または相対パスです。ホーム全体を Git 管理している場合も、Codex の設定や認証の場所を変えずに、**登録先だけ**を指定できます。
+
+1. 以前の登録を使う場合は、本人が確認した `sol-bridge` ディレクトリそのものを指定します。例では `private` を自分の管理する Git 管理外の絶対パスに置き換えます。共有の一時領域を横断して登録を探したり、推測でファイルをコピーしたりしません。
+
+   ```bash
+   private=/absolute/path/to/private
+   export SOL_BRIDGE_DIR="$private/sol-bridge"
+   python3 -IB "$bridge" doctor --read-only
+   ```
+
+2. `registration_source: explicit` と `registration: matched` を確認します。本人の所有とアクセス権、プロジェクトと保存先を照合します。旧登録では記録されていない情報があり、`registration_bound: false` の場合は保存先の置換を完全には検出できません。通常の診断が許可されていれば `doctor`、`list`、既存の案件の `resume` と進みます。再登録は不要です。`missing` で既存の案件を期待している場合は、場所や接続を先に確認します。
+3. 新規の場合は、第三者が変更できない自分のディレクトリを親にします。登録先が未作成なら `enable` が本人用に作成します。案件保存先も Git 管理下にある場合は、先に `export SOL_STATE_DIR="$private/sol-cases"` を設定し、照会をやり直します。`SOL_TMPDIR` は作業用の一時領域です。どちらも登録先を変更しません。
+4. 次回以降も同じ登録を使うには、信頼できる起動設定から親の Codex と端末の両方へ同じ `SOL_BRIDGE_DIR` を渡します。コマンド一回だけに付けた変数は別セッションに引き継がれません。明示指定が不正でも既定の登録には切り替えません。新規にこの方法で登録した場合は、登録時の `HOME` と導入先の `CODEX_HOME` から再開します。
+
 ### 外側に検証スクリプトがある場合
 
 `full_check` は通常 `project` です。`unavailable` なら原本への適用は保留します。外側のハーネスで検証する構成では、初回の `doctor` と `enable` に `--harness-root /absolute/path/to/outer` を指定します。開発対象の Git ルートで操作し、`full_check: outer` を確認します。外側のファイルを開発対象にコピーする必要はありません。
 
 外側の `.codex-harness-profile` の `project_rel` がその Git ルートと一致し、`standard` なら `.codex/verify.sh`、`legacy` なら `verify.sh` が実行できることが条件です。親ディレクトリを自動探索しません。適用の承認には外側の場所、定義とスクリプトの内容を含めます。変更があれば下見から確認し直します。承認後の `--full` は外側を作業ディレクトリにして実行します。
+
+`doctor --read-only --harness-root /absolute/path/to/outer` でも配置と引数の扱いを調べられます。Git ルートの確定は通常の診断と適用時に行います。どちらの診断でも `full_check_execution: untested` です。
+
+`full_check: unconfirmed` なら、外側のスクリプトで `--full` の受け取り方または起動用シェルを確認できていません。案件の照会や再開はできます。`apply` は承認要求や適用記録の作成より前に `full_check_unconfirmed` で停止し、原本を変更しません。引数の省略や `--fast` への切り替えは行いません。過去に適用済みの工程は `dashboard --work` と `resume --work` で引き続き確認できます。適用時の合格は履歴に残りますが、現在の確認ができない間は `unverified` として扱い、完了には数えません。
+
+外側の入口には、たとえば次のように明示的な分岐を置きます。`checks/fast.sh` と `checks/full.sh` は外側にある確認済みの検査に置き換えます。業務リポジトリへのファイル追加は不要です。既存の検査を変えるときは、対象範囲と実行権限を確認します。
+
+```sh
+#!/bin/sh
+set -eu
+case "${1:---fast}" in
+  --fast) ./checks/fast.sh ;;
+  --full) ./checks/full.sh ;;
+  *) exit 2 ;;
+esac
+```
+
+`sh` と `bash` の先頭にある上記の分岐、標準ひな型の検査を埋めた分岐、`test "$1" = --full && …` や `[ "$1" = "--full" ] || exit 2` など、限られた形式を認識します。複雑な引数処理は実際に対応していても保留する場合があります。認識できても、呼び出し先や検査の成否は実行まで確定しません。内容と検査範囲を人が確認し、適用前に再度下見を行います。
 
 <a id="modes"></a>
 ## 誰が何をするか
@@ -360,7 +403,10 @@ python3 -I "$bridge" study "$C" --revision "$N" --request-id plan-1 \
 | 表示・終了値 | 次の確認 |
 |---|---|
 | `sol_unavailable`、`incompatible_sol` | 実行可能な絶対パス、`sol case capabilities --json` の v1・対応操作、モデルを確認 |
-| `not_enabled`、`wrong_project` | 作業場所と `CODEX_HOME` を照合。ワークツリーや別のコピーは別対象 |
+| `not_enabled`、`wrong_project` | 作業場所、`CODEX_HOME`、`SOL_BRIDGE_DIR` を照合。ワークツリーや別のコピーは別対象 |
+| `unsafe_home`、`unsafe_state` | [登録先と保存先](#registration)を分け、`doctor --read-only` で確認 |
+| `state_changed`、`home_changed` | 元の保存先への接続、`HOME` と `CODEX_HOME` を照合。空のディレクトリを作り直さない |
+| `full_check_unconfirmed`、4 | [外側の検証方法](#外側に検証スクリプトがある場合)と起動用シェルを確認。原本は未適用 |
 | `environment` | 対象ファイルの読み取り権限、接続と実行環境を確認し、同じ案件を `status` で再照合します。対応版の Sol では、開始前に一時的に読み取れなくなっただけなら計画と判断を保持します。処理は自動再送しません。 |
 | `unsafe_config` | 旧版も登録時に `umask 077` を設定します。コピーなどで権限が変わったときは、所有者と内容が正しく、リンクでないことを確認します。本人が管理する場合だけ、該当の `sol-bridge` ディレクトリを `0700`、対象の登録ファイルを `0600` に個別に戻し、`doctor` と `list` で再確認します。 |
 | `policy_blocked`、2 | 対象、機密判定、検査コマンド、ポリシーの配置、同じ版の実行ファイルを確認 |
@@ -391,7 +437,7 @@ python3 -I "$bridge" study "$C" --revision "$N" --request-id plan-1 \
 - 解除は元の場所で `$harness:sol このプロジェクトの Sol 連携を解除してください` または同じ橋の `disable`。親を開き直します。Sol がなくても解除できます。進行中の処理を取り消す機能ではありません。
 - 一時カタログを使った場合は `codex plugin remove harness@harness-local`、続けて `codex plugin marketplace remove harness-local`。実体は登録解除後に内容を確認してから削除します。更新は新しい空きパスにビルドして登録し直し、フックと `doctor` を再確認します。戻すには以前のカタログを再登録します。公開版に戻す場合は[通常の導入](install.md#plugin)に従います。
 - 一括導入は[一括導入の復元手順](install.md)を使います。旧バイナリと新しいスキルの混在は避けてください。Sol の配置を変える場合は旧登録を解除し、改めて診断・有効化します。
-- 接続設定、工程表と適用記録は `CODEX_HOME`（既定 `~/.codex`）の `harness-plugin/sol-bridge/`、一括導入と端末用では `sol-bridge/` にあります。Sol 本体の保存先は有効化時の `SOL_STATE_DIR` または `${XDG_STATE_HOME:-$HOME/.local/state}/sol-dev-harness` です。新規登録では保存先直下の空の `.sol-bridge-<プロジェクト識別値>` を排他に使います。実行終了時に排他は解放されます。登録が残る間はファイルを削除・置換しないでください。解除・プラグイン削除だけでは案件や履歴を消しません。共有する別案件がないことを確認し、必要な記録を退避後、不要な対象だけ削除してください。
+- 接続設定、工程表と適用記録は `SOL_BRIDGE_DIR` を指定した場合はその直下に置きます。既定では `CODEX_HOME`（既定 `~/.codex`）の `harness-plugin/sol-bridge/`、一括導入と端末用では `sol-bridge/` にあります。Sol 本体の保存先は有効化時の `SOL_STATE_DIR` または `${XDG_STATE_HOME:-$HOME/.local/state}/sol-dev-harness` です。新規登録では保存先直下の空の `.sol-bridge-<プロジェクト識別値>` を排他に使います。実行終了時に排他は解放されます。登録が残る間はファイルを削除・置換しないでください。解除・プラグイン削除だけでは案件や履歴を消しません。共有する別案件がないことを確認し、必要な記録を退避後、不要な対象だけ削除してください。
 
 ### 工程表に何が残るか
 

@@ -34,8 +34,8 @@
 | `main.rs`<br>`main` [L9](../../crates/codex-harness/src/main.rs#L9) | 引数を読み、各コマンドに振り分け、フックの異常を捕捉して終了値を返す。 |
 | `lib.rs`<br>`resolve_codex_home` [L65](../../crates/codex-harness/src/lib.rs#L65) | 指定引数、環境変数、標準の場所の順で設定ルートを決める。 |
 | `cli.rs`<br>`as_str` [L70](../../crates/codex-harness/src/cli.rs#L70) | フックの種類を記録用の正式なイベント名に変換する。 |
-| `session.rs`<br>`handle_start` [L76](../../crates/codex-harness/src/hooks/session.rs#L76) | Git と検査入口を調べ、会話の初期状態を記録する。 |
-| `session.rs`<br>`handle_end` [L137](../../crates/codex-harness/src/hooks/session.rs#L137) | 会話の状態ファイルの削除を試み、終了を記録する。 |
+| `session.rs`<br>`handle_start` [L94](../../crates/codex-harness/src/hooks/session.rs#L94) | Git と検査入口を調べ、会話の初期状態を記録する。 |
+| `session.rs`<br>`handle_end` [L155](../../crates/codex-harness/src/hooks/session.rs#L155) | 会話の状態ファイルの削除を試み、終了を記録する。 |
 | `permission.rs`<br>`handle` [L11](../../crates/codex-harness/src/hooks/permission.rs#L11) | 承認への注意を OS に通知し、その成否を記録する。 |
 | `prompt.rs`<br>`handle` [L16](../../crates/codex-harness/src/hooks/prompt.rs#L16) | 秘密を検出して遮断し、必要なときは質問への応じ方を補足する。 |
 | `prompt.rs`<br>`record_prompt` [L101](../../crates/codex-harness/src/hooks/prompt.rs#L101) | 会話の回数を更新し、過去の回答の有無と合わせて続きか判断する。 |
@@ -55,17 +55,19 @@
 
 | 定義 | 確認できること |
 | --- | --- |
-| [`sol_worker`](../../crates/codex-harness/src/hooks/session.rs#L11)・[`sol_enabled`](../../crates/codex-harness/src/hooks/session.rs#L23)・[`role`](../../crates/codex-harness/src/hooks/session.rs#L62) | 起動した場所、子の目印、登録の有無から案内と記録の種類を決める。 |
-| [`sol_guard`](../../crates/codex-harness/src/hooks/pre_tool.rs#L141)・[`Client.guard`](../../codex/skills/sol/scripts/protocol.py#L424) | ファイル名、入力と検査コマンドを既存ポリシーに照らす。 |
-| [`dispatch`](../../codex/skills/sol/scripts/bridge.py#L360)・[`setup`](../../codex/skills/sol/scripts/startup.py#L151)・[`effect`](../../codex/skills/sol/scripts/bridge.py#L179) | 操作を選び、設定、承認対象、入力と応答を照合する。 |
-| [`diagnose`](../../codex/skills/sol/scripts/startup.py#L87)・[`environment`](../../codex/skills/sol/scripts/protocol.py#L165)・[`verification`](../../codex/skills/sol/scripts/acceptance.py#L88) | 保存と排他、起動元の環境、外側の検証先と開発対象の対応を調べる。 |
-| [`Client.call`](../../codex/skills/sol/scripts/protocol.py#L467)・[`admit`](../../codex/skills/sol/scripts/budget.py#L61)・[`lease`](../../codex/skills/sol/scripts/budget.py#L101) | 公開 JSON と終了値、試行枠、同時に実行してよい範囲を確認する。 |
-| [`execute`](../../codex/skills/sol/scripts/protocol.py#L196)・[`Monitor` と `prepare_recovery`](../../codex/skills/sol/scripts/monitor.py) | 進展と親の観測を照合し、同じプロセスの待機期限、反復による停止、復旧の承認対象を扱う。[使い方と制限](sol.md#monitor) |
-| [`screen_review`](../../codex/skills/sol/scripts/acceptance.py#L223)・[`apply`](../../codex/skills/sol/scripts/acceptance.py#L282) | レビューに渡すパッチを点検する。適用時は対象と証拠を照合し、原本の結果を別途記録する。 |
+| [`sol_worker`](../../crates/codex-harness/src/hooks/session.rs#L11)・[`sol_enabled`](../../crates/codex-harness/src/hooks/session.rs#L23)・[`role`](../../crates/codex-harness/src/hooks/session.rs#L80) | 起動した場所、子の目印、登録の有無から案内と記録の種類を決める。 |
+| [`sol_guard`](../../crates/codex-harness/src/hooks/pre_tool.rs#L141)・[`Client.guard`](../../codex/skills/sol/scripts/protocol.py#L434) | ファイル名、入力と検査コマンドを既存ポリシーに照らす。 |
+| [`dispatch`](../../codex/skills/sol/scripts/bridge.py#L351)・[`setup`](../../codex/skills/sol/scripts/startup.py#L153)・[`effect`](../../codex/skills/sol/scripts/bridge.py#L181) | 操作を選び、設定、承認対象、入力と応答を照合する。 |
+| [`location`](../../codex/skills/sol/scripts/registration.py#L37)・[`registration`](../../codex/skills/sol/scripts/registration.py#L107)・[`local_report`](../../codex/skills/sol/scripts/startup.py#L77) | 指定された登録先とプロジェクト・保存先を照合する。`doctor --read-only` は書き込みも外部コマンドの起動もしない。 |
+| [`outer_dispatch`](../../codex/skills/sol/scripts/acceptance.py#L96)・[`inspect_verification`](../../codex/skills/sol/scripts/acceptance.py#L147) | 外側の検証入口で `--full` を確認できなければ、承認要求と原本の適用を止める。 |
+| [`diagnose`](../../codex/skills/sol/scripts/startup.py#L98)・[`environment`](../../codex/skills/sol/scripts/protocol.py#L181)・[`verification`](../../codex/skills/sol/scripts/acceptance.py#L199) | 保存と排他、起動元の環境、外側の検証先と開発対象の対応を調べる。 |
+| [`Client.call`](../../codex/skills/sol/scripts/protocol.py#L482)・[`admit`](../../codex/skills/sol/scripts/budget.py#L61)・[`lease`](../../codex/skills/sol/scripts/budget.py#L101) | 公開 JSON と終了値、試行枠、同時に実行してよい範囲を確認する。 |
+| [`execute`](../../codex/skills/sol/scripts/protocol.py#L208)・[`Monitor` と `prepare_recovery`](../../codex/skills/sol/scripts/monitor.py) | 進展と親の観測を照合し、同じプロセスの待機期限、反復による停止、復旧の承認対象を扱う。[使い方と制限](sol.md#monitor) |
+| [`screen_review`](../../codex/skills/sol/scripts/acceptance.py#L294)・[`apply`](../../codex/skills/sol/scripts/acceptance.py#L353) | レビューに渡すパッチを点検する。適用時は対象と証拠を照合し、原本の結果を別途記録する。 |
 | [`dashboard`](../../codex/skills/sol/scripts/dashboard.py#L297)・[`details`](../../codex/skills/sol/scripts/dashboard.py#L160)・[`reflect`](../../codex/skills/sol/scripts/reflection.py#L186) | 進捗、再開時の判断材料、期間内の集計を読み取る。 |
-| [`track`](../../codex/skills/sol/scripts/progress.py#L503)・[`observe`](../../codex/skills/sol/scripts/progress.py#L422)・[`view_work`](../../codex/skills/sol/scripts/progress.py#L561) | 変更した工程だけを登録し、案件ごとの公開情報と適用時の根拠から状態を導く。再開・差分表示では工程表を書き換えない。 |
+| [`track`](../../codex/skills/sol/scripts/progress.py#L515)・[`observe`](../../codex/skills/sol/scripts/progress.py#L434)・[`view_work`](../../codex/skills/sol/scripts/progress.py#L573) | 変更した工程だけを登録し、案件ごとの公開情報と適用時の根拠から状態を導く。再開・差分表示では工程表を書き換えない。 |
 | [`recording_disabled`](../../crates/codex-harness/src/telemetry.rs#L82)・[`append_for_role`](../../crates/codex-harness/src/telemetry.rs#L92)・[`report`](../../crates/codex-harness/src/telemetry.rs#L243) | 記録の停止、役割別保存、集計の分母と欠測を扱う。 |
-| [`plugin`](../../scripts/package.py#L48) | 配布に含めるファイルと明示指定した開発用ファイルを選ぶ。 |
+| [`plugin`](../../scripts/package.py#L49) | 配布に含めるファイルと明示指定した開発用ファイルを選ぶ。 |
 
 <a name="fn-install"></a>
 
@@ -117,12 +119,12 @@
 
 | [`scripts/package.py`](../../scripts/package.py) の関数 | 何をするか |
 | --- | --- |
-| `dump` [L25](../../scripts/package.py#L25) | 日本語をそのまま読める JSON に整える。 |
-| `catalog` [L29](../../scripts/package.py#L29) | 完全なコミット ID を確認して [配布元の一覧](../../.agents/plugins/marketplace.json) を作る。 |
-| `copy` [L40](../../scripts/package.py#L40) | 通常ファイルだけをコピーし、実行するものにだけ実行権を付ける。 |
-| `plugin` [L48](../../scripts/package.py#L48) | フックの呼び出し先を変換し、スキル、ひな型、実行ファイル、ライセンスを集める。 |
-| `archive` [L103](../../scripts/package.py#L103) | OS と CPU 別のアーカイブを作り、SHA-256 とファイル名を出力する。 |
-| `main` [L122](../../scripts/package.py#L122) | 作成対象を選び、配布先の識別名と実行ファイルの組を確認する。 |
+| `dump` [L26](../../scripts/package.py#L26) | 日本語をそのまま読める JSON に整える。 |
+| `catalog` [L30](../../scripts/package.py#L30) | 完全なコミット ID を確認して [配布元の一覧](../../.agents/plugins/marketplace.json) を作る。 |
+| `copy` [L41](../../scripts/package.py#L41) | 通常ファイルだけをコピーし、実行するものにだけ実行権を付ける。 |
+| `plugin` [L49](../../scripts/package.py#L49) | フックの呼び出し先を変換し、スキル、ひな型、実行ファイル、ライセンスを集める。 |
+| `archive` [L104](../../scripts/package.py#L104) | OS と CPU 別のアーカイブを作り、SHA-256 とファイル名を出力する。 |
+| `main` [L123](../../scripts/package.py#L123) | 作成対象を選び、配布先の識別名と実行ファイルの組を確認する。 |
 
 <a name="fn-mod-1"></a>
 

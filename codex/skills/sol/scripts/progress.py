@@ -285,7 +285,16 @@ def verified_chain(client, cases):
               and info["project"].get("ignored_current", True)}
     accepted = set()
     if passed:
-        stamp, _ = passive_snapshot(client)
+        try:
+            stamp, _ = passive_snapshot(client)
+        except Stop as exc:
+            # An unavailable outer verifier invalidates current proof, not the historical receipts.
+            # Keep the same snapshot mandatory for apply and propagate unrelated failures.
+            if str(exc) not in ("full_check_unconfirmed", "full_check_required", "invalid_harness_root"):
+                raise
+            for case in passed:
+                cases[case]["project"]["reason"] = str(exc)
+            return accepted
         while passed:
             # An ignored-only edit leaves the shared Git tree unchanged. Its
             # separate proof can match alongside an ordinary predecessor.
@@ -309,6 +318,9 @@ def operation_state(row, info, accepted):
         if project["status"] == "unknown":
             return "unknown"
         if row["applied"]:
+            if "reason" in project:
+                row.update(historical=True, reason=project["reason"])
+                return "unverified"
             if project["status"] != "passed":
                 return {"failed": "failed", "interrupted": "interrupted", "changed": "stale"}.get(
                     project["status"], "unverified")
@@ -677,7 +689,8 @@ def render(view, rows, resume, detail):
                 out.append(f"  操作 {LABELS[row['result']]}  {clock} {row['elapsed_ms']} ms")
             if "project" in row:
                 applied = {True: "適用済み", False: "適用記録なし", None: "適用不明"}[row["applied"]]
-                out.append(f"  原本 {applied}  全体検証 {LABELS[row['project']]}")
+                label = "適用時の全体検証" if row.get("historical") else "全体検証"
+                out.append(f"  原本 {applied}  {label} {LABELS[row['project']]}")
             if row.get("approval_ref"):
                 out.append("  承認参照は過去の対象のみ")
             if "verification" in row:

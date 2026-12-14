@@ -124,12 +124,12 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| 開始時 [L76](../../crates/codex-harness/src/hooks/session.rs#L76) | Git の位置、名前、ブランチ、別の作業ツリーかを調べる。検証先も解決し、セッション用の状態を新しく作る。保存に失敗すると警告。 |
-| `VERIFY_CONTRACT_FOUND` [L97](../../crates/codex-harness/src/hooks/session.rs#L97) | 検査ファイルが存在する。中身がひな型であっても、ここでは存在すると数える。 |
-| `NO_VERIFY_CONTRACT` [L98](../../crates/codex-harness/src/hooks/session.rs#L98) | 対象はあるが入口が見つからない。実際の試験コマンドがどこにあるかは別に調べる。 |
-| `NOT_A_GIT_REPO` [L96](../../crates/codex-harness/src/hooks/session.rs#L96) | 検証対象として認識できる Git がない。単独の資料作成などでも起きる。 |
-| 対象のエラー [L89](../../crates/codex-harness/src/hooks/session.rs#L89) | `INVALID_VERIFY_TARGET` または `GIT_STATUS_FAILED` なら警告。開始の決定は `allow`。この時点では検査を実行しない。 |
-| 終了時 [L137](../../crates/codex-harness/src/hooks/session.rs#L137) | `SessionEnd` で該当するセッション状態の削除を試み、終了を記録する。過去のイベント記録は残る。 |
+| 開始時 [L94](../../crates/codex-harness/src/hooks/session.rs#L94) | Git の位置、名前、ブランチ、別の作業ツリーかを調べる。検証先も解決し、セッション用の状態を新しく作る。保存に失敗すると警告。 |
+| `VERIFY_CONTRACT_FOUND` [L115](../../crates/codex-harness/src/hooks/session.rs#L115) | 検査ファイルが存在する。中身がひな型であっても、ここでは存在すると数える。 |
+| `NO_VERIFY_CONTRACT` [L116](../../crates/codex-harness/src/hooks/session.rs#L116) | 対象はあるが入口が見つからない。実際の試験コマンドがどこにあるかは別に調べる。 |
+| `NOT_A_GIT_REPO` [L114](../../crates/codex-harness/src/hooks/session.rs#L114) | 検証対象として認識できる Git がない。単独の資料作成などでも起きる。 |
+| 対象のエラー [L107](../../crates/codex-harness/src/hooks/session.rs#L107) | `INVALID_VERIFY_TARGET` または `GIT_STATUS_FAILED` なら警告。開始の決定は `allow`。この時点では検査を実行しない。 |
+| 終了時 [L155](../../crates/codex-harness/src/hooks/session.rs#L155) | `SessionEnd` で該当するセッション状態の削除を試み、終了を記録する。過去のイベント記録は残る。 |
 
 `Stop` は応答の区切り、`SessionEnd` はセッションの終了。質問を続ける間は、同じセッションで複数の Stop が起こりえます。
 

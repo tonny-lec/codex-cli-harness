@@ -11,10 +11,11 @@ import time
 HERE = Path(__file__).resolve()
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE.parent))
-from protocol import (COMMANDS, EFFECTS, MODEL, Stop, count, decode, digest, ident, is_hash, outside_project,
+from protocol import (COMMANDS, EFFECTS, MODEL, Stop, count, decode, digest, ident, is_hash,
                       regular, require, timing, worker)
 from budget import admit, lease
-from startup import configured, setup
+from registration import location
+from startup import configured, local_report, setup
 from monitor import Monitor, prepare_recovery, proposal, stopped_progress
 
 READS = {"show", "history", "checks", "artifacts", "status", "draft"}
@@ -26,13 +27,14 @@ OPTIONS = {
     "draft": "", "plan": "task", "status": "request-id run", "capabilities": "",
     "study": "question independent", "compare": "question", "review": "run", "run": "plan attempts", "verify": "run plan",
     "enable": "bin harness-root timeout jobs budget study-limit compare-limit run-limit verify-limit review-limit",
-    "doctor": "bin sandbox harness-root", "disable": "", "apply": "plan run approval",
+    "doctor": "bin sandbox harness-root read-only", "disable": "", "apply": "plan run approval",
     "dashboard": "json work compact summary step since", "resume": "json work", "reflect": "days",
     "track": "revision", "works": "offset limit",
 }
 NO_CASE = {"enable", "doctor", "disable", "list", "capabilities", "create", "reflect", "works"}
-FLAGS = {"history", "detail", "json", "work", "compact", "summary", "sandbox"}
-HELP = """Sol 連携   選択したプロジェクトのルートで実行
+FLAGS = {"history", "detail", "json", "work", "compact", "summary", "sandbox", "read-only"}
+HELP = """Sol 連携   プロジェクトのルートで実行。登録先は SOL_BRIDGE_DIR、案件の保存先は SOL_STATE_DIR で指定
+  doctor --read-only [--harness-root /path/to/outer]  書き込み・外部コマンドなしで登録と保存先の識別情報を照合
   doctor [--bin /path/to/sol] [--harness-root /path/to/outer] [--sandbox]  互換性・保存先・検査環境を確認
   enable [--bin /path/to/sol] [--harness-root /path/to/outer] [--timeout 秒] [--jobs 1|2] [--budget 12]
          [--study-limit 4] [--compare-limit 2] [--run-limit 4] [--verify-limit 4] [--review-limit 3]
@@ -315,17 +317,6 @@ def confirmed(result, action, opts, chosen, human=None, target=None):
     return result
 
 
-def location(root):
-    home = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")
-    require(home.is_absolute(), "invalid_home")
-    if (HERE.parents[4] / ".codex-plugin/plugin.json").is_file():
-        home /= "harness-plugin"
-    directory = home / "sol-bridge"
-    require(not directory.is_symlink() and outside_project(directory.resolve(), root), "unsafe_home")
-    st = root.stat()
-    return directory.resolve() / f"{st.st_dev}-{st.st_ino}.json"
-
-
 def attach_run_diagnosis(client, path, case, opts, failure):
     """Enrich a failed run after releasing the lease. Never replace the original error or consent."""
     code = failure["error"]["code"]
@@ -361,6 +352,9 @@ def dispatch(argv):
     require(not worker(), "recursive_call")
     action, case, opts = parse(argv)
     root = Path.cwd().resolve()
+    if opts.get("read-only"):
+        require(opts.keys() <= {"read-only", "harness-root"}, "invalid_arguments", 2)
+        return local_report(root, location(root), opts)
     path = location(root)
     if action in ("doctor", "enable", "disable"):
         return setup(action, opts, root, path)
@@ -455,6 +449,12 @@ def main():
     hint = None
     if code and "next" not in result:
         hint = {
+            "unsafe_home": "登録先のリンク・配置を確認し、Git 管理外の本人専用の SOL_BRIDGE_DIR を絶対パスで指定してください。案件の保存先は SOL_STATE_DIR です",
+            "invalid_home": "HOME と CODEX_HOME はプロジェクト外の絶対パスを使用してください",
+            "invalid_config": "登録ファイルの形式と導入した Sol の版を確認してください。元の登録は変更しません",
+            "not_enabled": "登録したプロジェクトのルートと SOL_BRIDGE_DIR を doctor --read-only で確認してください",
+            "unsafe_state": "案件の保存先は Git 管理外に置き、登録済みの SOL_STATE_DIR と照合してください",
+            "wrong_project": "登録時の作業場所と現在のプロジェクトが一致しません。元の場所を確認してください",
             "unsafe_config": "登録先と登録ファイルの所有者、リンクの有無、本人だけが使える権限を確認してください",
             "environment": "入力の読み取り権限、接続と実行環境を確認してから状態を再照会してください",
             "storage_error": "案件保存先の接続、権限と使用中の案件を確認してから再照会してください",

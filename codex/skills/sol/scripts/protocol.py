@@ -13,6 +13,9 @@ import subprocess
 import tempfile
 import time
 
+PACKAGE = Path(__file__).resolve().parents[4]
+PLUGIN = (PACKAGE / ".codex-plugin/plugin.json").is_file()
+
 COMMANDS = set("capabilities list create status show history scope refresh study compare note confirm "
                "decide reject withdraw draft plan run verify review checks artifacts".split())
 EFFECTS = {"study", "compare", "run", "verify", "review"}
@@ -162,6 +165,19 @@ def temporary(root, explicit, read_only):
     raise Stop("unsafe_tmpdir", next="プロジェクト・Git 管理外の専用領域を SOL_TMPDIR で指定してください")
 
 
+def dedicated_scratch(saved):
+    explicit = saved.get("scratch", os.getenv("SOL_TMPDIR"))
+    if "scratch" in saved and "SOL_TMPDIR" in os.environ:
+        current = Path(os.environ["SOL_TMPDIR"])
+        require(current.is_absolute() and str(current.resolve()) == explicit, "scratch_changed")
+    return explicit
+
+
+def sol_executable(binary, root):
+    return (binary.is_absolute() and binary.is_file() and os.access(binary, os.X_OK)
+            and binary.resolve() == binary and not binary.is_relative_to(root))
+
+
 def environment(root, state, *, read_only=False, config=None):
     # Preserve restrictions, without forwarding Git context, startup files or credentials.
     saved = config or {}
@@ -173,11 +189,7 @@ def environment(root, state, *, read_only=False, config=None):
     require(saved.get("home", str(home.resolve())) == str(home.resolve()), "home_changed")
     bins = search_path(root, saved.get("bins"))
     require(bins and shutil.which("python3", path=bins), "python_unavailable")
-    explicit = saved.get("scratch", os.getenv("SOL_TMPDIR"))
-    if "scratch" in saved and "SOL_TMPDIR" in os.environ:
-        current = Path(os.environ["SOL_TMPDIR"])
-        require(current.is_absolute() and str(current.resolve()) == explicit, "scratch_changed")
-    tmp = temporary(root, explicit, read_only)
+    tmp = temporary(root, dedicated_scratch(saved), read_only)
     env.update(PATH=bins, SOL_STATE_DIR=str(state), SOL_TMPDIR=str(tmp) if tmp else "",
                PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1", GIT_TERMINAL_PROMPT="0")
     if tmp:
@@ -389,8 +401,7 @@ class Client:
         self.config = config or {}
         self.env = environment(root, state, read_only=read_only, config=self.config)
         self.binary = Path(binary)
-        require(self.binary.is_absolute() and self.binary.is_file() and os.access(self.binary, os.X_OK)
-                and self.binary.resolve() == self.binary and not self.binary.is_relative_to(root), "sol_unavailable")
+        require(sol_executable(self.binary, root), "sol_unavailable")
         require(state.is_absolute() and state.resolve() == state and outside_project(state, root), "unsafe_state")
         # A missing or incompatible policy guard must stop before starting Sol.
         self.guard(probe=True)
@@ -407,9 +418,8 @@ class Client:
         self.caps = caps
 
     def program(self):
-        package = Path(__file__).resolve().parents[4]
-        if (package / ".codex-plugin/plugin.json").is_file():
-            program = package / "bin/harness"
+        if PLUGIN:
+            program = PACKAGE / "bin/harness"
         else:
             requested = os.getenv("CODEX_HARNESS_BIN")
             bound = self.config.get("guard")
@@ -431,7 +441,12 @@ class Client:
                 checks.append(check["argv"])
         text = fields if isinstance(fields, str) and not task else json.dumps([fields, task], ensure_ascii=False)
         payload = json.dumps(dict(paths=names, text=text, checks=checks), ensure_ascii=False).encode()
-        rc, reply = execute([self.program(), "sol-guard"], self.root, self.env, 5, payload, 1024,
+        # Only the plugin launcher needs this to distinguish initial setup from a lost policy.
+        program = self.program()
+        env = self.env
+        if PLUGIN and "SOL_BRIDGE_DIR" in os.environ:
+            env = dict(env, SOL_BRIDGE_DIR=os.environ["SOL_BRIDGE_DIR"])
+        rc, reply = execute([program, "sol-guard"], self.root, env, 5, payload, 1024,
                             action="sol-guard", until=until)
         if probe and rc:
             raise Stop("guard_unavailable", next="sol-guard に対応する導入先とポリシーを確認してください")

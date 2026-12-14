@@ -36,6 +36,7 @@ fn invoke(
         .args(["hook", event])
         .current_dir(cwd)
         .env_remove("SOL_ROLE")
+        .env_remove("SOL_BRIDGE_DIR")
         .env_remove("SOL_DEPTH")
         .env_remove("SOL_PARENT_RUN_ID")
         .envs([
@@ -71,6 +72,58 @@ fn invoke(
 }
 
 #[test]
+fn session_start_uses_only_the_selected_private_bridge_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let cwd = root.join("project");
+    let home = root.join("config");
+    let dir = root.join("private 日本語");
+    for d in [&cwd, &home, &dir] {
+        fs::create_dir(d).unwrap();
+        fs::set_permissions(d, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::write(
+        home.join("harness-policy.toml"),
+        include_str!("../../../codex/harness-policy.toml"),
+    )
+    .unwrap();
+    fs::create_dir(home.join(".git")).unwrap();
+    let meta = cwd.metadata().unwrap();
+    let marker = dir.join(format!("{}-{}.json", meta.dev(), meta.ino()));
+    let contents = json!({"version":1,"root":cwd,"codex_home":home,"untrusted":"MUST_NOT_APPEAR"});
+    fs::write(&marker, contents.to_string()).unwrap();
+    fs::set_permissions(&marker, fs::Permissions::from_mode(0o600)).unwrap();
+    let start = |selected: &str| {
+        invoke(
+            &home,
+            &cwd,
+            "session-start",
+            "session_start",
+            Some(("SOL_BRIDGE_DIR", selected)),
+        )
+    };
+    let selected = dir.to_str().unwrap();
+    let msg = start(selected);
+    assert!(
+        msg.contains("$sol") && !msg.contains("MUST_NOT_APPEAR"),
+        "{msg}"
+    );
+    assert!(start("relative").is_empty());
+    fs::write(dir.join(".git"), "").unwrap();
+    assert!(start(selected).is_empty());
+    fs::remove_file(dir.join(".git")).unwrap();
+    fs::set_permissions(&marker, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(start(selected).is_empty());
+    fs::set_permissions(&marker, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(
+        &marker,
+        json!({"version":1,"root":cwd,"codex_home":root}).to_string(),
+    )
+    .unwrap();
+    assert!(start(selected).is_empty());
+}
+
+#[test]
 fn only_enabled_parent_gets_routing_and_both_keep_all_protections() {
     let project = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -89,7 +142,9 @@ fn only_enabled_parent_gets_routing_and_both_keep_all_protections() {
     let meta = cwd.metadata().unwrap();
     fs::create_dir(home.join("sol-bridge")).unwrap();
     let optin = home.join(format!("sol-bridge/{}-{}.json", meta.dev(), meta.ino()));
-    fs::write(&optin, r#"{"untrusted":"MUST_NOT_APPEAR"}"#).unwrap();
+    fs::set_permissions(home.join("sol-bridge"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(&optin, r#"{"version":1,"untrusted":"MUST_NOT_APPEAR"}"#).unwrap();
+    fs::set_permissions(&optin, fs::Permissions::from_mode(0o600)).unwrap();
     let parent: Value = serde_json::from_str(&start(None)).unwrap();
     let msg = parent["hookSpecificOutput"]["additionalContext"]
         .as_str()
