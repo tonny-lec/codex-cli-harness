@@ -46,6 +46,8 @@ assert os.getenv("SOL_PARENT_RUN_ID")
 assert "GIT_DIR" not in os.environ and "CLOUD_PASSWORD" not in os.environ
 if args[0] == "sandbox":
     assert args[1:4] == ["-P", ":workspace", "--"]
+    if (base / "fail-check").exists() and "check.py" in args:
+        sys.exit(1)
     os.execvp(args[4], args[4:])
 assert args[0] == "exec" and "--ephemeral" in args and "resume" not in args
 assert "memories.use_memories=false" in args and "memories.generate_memories=false" in args
@@ -196,6 +198,10 @@ class Workflow(unittest.TestCase):
             self.rev = doc["revision"]
         return doc
 
+    def screen(self, *args: str) -> str:
+        return subprocess.check_output([sys.executable, "-IB", BRIDGE, *args],
+                                       cwd=self.repo, env=self.env, timeout=20, text=True)
+
     def start(self, *options, binary=None):
         self.call("enable", "--bin", binary or SOL, *options)
         made = self.call("create", "--goal", "値の調査")
@@ -284,6 +290,11 @@ class Workflow(unittest.TestCase):
         run = self.effect("run", "--plan", self.pid)
         self.rid = run["run_id"]
         self.assertEqual(run["verification"]["passed"], 5)
+        text = self.screen("resume", self.cid)
+        self.assertIn("変更前  合格 2", text)
+        self.assertIn("変更後  合格 3", text)
+        self.assertNotIn("合格 5", text)
+        self.assertIn("原本の全体検証  記録なし", text)
         self.call(*self.apply_args(), expect=4)  # A checked patch alone is insufficient.
         self.effect("review", "--run", self.rid)
         self.effect("verify", "--run", self.rid)
@@ -327,7 +338,7 @@ class Workflow(unittest.TestCase):
         self.start()
         self.plan()
         started = self.track(0, goal="0 の修正", steps=[
-            dict(id="build", name="実装", kind="run", check="候補の5行が合格", case=self.cid,
+            dict(id="build", name="実装", kind="run", check="変更前2行と変更後3行が合格", case=self.cid,
                  request="bad", at=self.rev, state="approval"),
             dict(id="review", name="独立レビュー", kind="review", check="全差分を確認", after=["build"]),
             dict(id="accept", name="統合", kind="apply", check="適用と全体検証", after=["review"])])
@@ -340,6 +351,13 @@ class Workflow(unittest.TestCase):
         self.assertEqual(failed["state"], "failed")
         self.assertEqual(failed["verification"]["failed"], 1)
         self.assertEqual(failed["budget"]["remaining"], 11)
+        step = self.screen("dashboard", "zero", "--work", "--step", "build")
+        self.assertIn("変更前を含む", step)
+        self.assertIn("失敗 1", step)
+        self.assertNotIn("候補検査", step)
+        self.assertIn(f"resume {self.cid}", step)
+        self.assertNotIn(self.pid, step)
+        self.assertEqual(failed["plan"], self.pid)
         self.assertEqual(self.board("--since", started["cursor"])["steps"][0]["id"], "build")
         (self.tools / "wrong").unlink()
         self.track(1, steps=[dict(id="build", request="run", at=self.rev, state="approval")])
@@ -394,6 +412,41 @@ class Workflow(unittest.TestCase):
         self.call(*self.apply_args(), "--approval", "-", body=self.consent(self.call(*self.apply_args(), expect=3)))
         self.track(2, finish="report")
         self.assertEqual(self.board()["status"], "completed")
+
+    def test_replaced_run_cannot_lend_passing_checks_to_a_failed_step(self):
+        self.start()
+        self.plan()
+        self.track(0, goal="0 の修正", steps=[
+            dict(id="build", name="実装", kind="run", check="変更後を検査",
+                 case=self.cid, request="bad", at=self.rev)])
+        wrong = self.tools / "wrong"
+        wrong.touch()
+        bad = self.effect("run", "--plan", self.pid, key="bad", expect=1)
+        wrong.unlink()
+        good = self.effect("run", "--plan", self.pid, key="fixed")
+        self.assertNotEqual(bad["run_id"], good["run_id"])
+        self.assertEqual(good["verification"]["status"], "passed")
+        row = self.board("--step", "build")["steps"][0]
+        self.assertEqual((row["run"], row["result"], row["state"]), (bad["run_id"], "failed", "stale"))
+        self.assertNotIn("verification", row)
+        self.assertNotIn("合格", self.screen("dashboard", "zero", "--work", "--step", "build"))
+
+    def test_a_recheck_cannot_overwrite_an_earlier_check_on_the_same_run(self):
+        self.candidate()
+        self.track(0, goal="同じ候補を検査", steps=[
+            dict(id="v", name="再検査", kind="verify", check="候補の検査",
+                 case=self.cid, request="first", at=self.rev)])
+        broken = self.tools / "fail-check"
+        broken.touch()
+        self.effect("verify", "--run", self.rid, key="first", expect=1)
+        self.assertEqual(self.board("--step", "v")["steps"][0]["verification"]["status"], "failed")
+        broken.unlink()
+        self.effect("verify", "--run", self.rid, key="second")
+        self.assertEqual(self.call("status", self.cid, "--request-id", "first")["status"], "superseded")
+        step = self.board("--step", "v")["steps"][0]
+        self.assertEqual((step["run"], step["result"], step["state"]), (self.rid, "failed", "stale"))
+        self.assertNotIn("verification", step)
+        self.assertEqual(self.board()["counts"], {"stale": 1})
 
     def test_receipt_does_not_mask_missing_public_run_history(self):
         shim = self.tool("sol-view", '''#!/usr/bin/env python3
@@ -514,8 +567,7 @@ sys.exit(p.returncode)
         self.assertNotIn("FALSE_LEAD", str(resumed))
         self.assertNotIn("check.py", str(resumed))
         self.assertNotIn("independent.py", str(resumed))
-        text = subprocess.check_output([sys.executable, "-IB", BRIDGE, "resume", self.cid],
-                                       cwd=self.repo, env=self.env, timeout=20, text=True)
+        text = self.screen("resume", self.cid)
         self.assertIn("次の操作", text)
         self.assertIn("未指定", text)
         self.assertNotIn("%", text)
@@ -858,8 +910,28 @@ sys.exit(p.returncode)
         self.assertEqual(resumed["next"], denied["next"])
         self.assertEqual(resumed["details"]["phases"]["before"], {"passed": 1})
         self.assertEqual(resumed["details"]["phases"]["replay"], {"not_run": 2})
-        text = subprocess.check_output([sys.executable, "-IB", BRIDGE, "resume", self.cid],
-                                       cwd=self.repo, env=self.env, timeout=20, text=True)
+        self.assertEqual(resumed["details"]["phases"]["after"], {"not_run": 4})
+        # Status alone mixes before/after checks. It must never credit the candidate.
+        self.assertEqual(shown["verification"]["passed"], 1)
+        for flags in ([], ["--compact"]):
+            with self.subTest(flags=flags):
+                summary = self.screen("dashboard", self.cid, *flags)
+                self.assertIn(f"resume {self.cid}", summary.splitlines()[0])
+                self.assertIn("再実行せず", summary)
+                self.assertIn("照会のみ", summary)
+                self.assertNotIn("合格 1", summary)
+                if not flags:
+                    self.assertIn("全7行", summary)
+                    self.assertIn("未実施 6", summary)
+        compact = self.call("dashboard", self.cid, "--compact", "--json")
+        self.assertEqual(compact.get("next"), shown["next"])
+        text = self.screen("resume", self.cid)
+        self.assertIn("次の操作", text.splitlines()[0])
+        self.assertIn("first", text.splitlines()[0])
+        self.assertIn("明示承認", text)
+        self.assertIn("変更前  合格 1", text)
+        self.assertIn("変更後  未実施 4", text)
+        self.assertEqual(text.count("合格 1"), 1)
         self.assertIn("実装残り 2  同じ計画の残り 0", text)
         self.assertIn("未実施の回帰検査  first  second", text)
         self.assertNotIn("independent", text)
@@ -898,12 +970,27 @@ sys.exit(p.returncode)
         self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
         self.assertEqual(fingerprint(self.repo), self.original)
 
+    def test_missing_required_edit_is_visible_even_when_every_test_passes(self):
+        self.start()
+        files = ["amount.py", "extra.py"]
+        self.plan(dict(TASK, edit=files, required=files))
+        failed = self.effect("run", "--plan", self.pid, expect=1)
+        self.assertEqual(failed["verification"]["passed"], 5)
+        view = self.call("resume", self.cid, "--json")
+        self.assertEqual(view["details"]["phases"].get("scope"), {"failed": 1})
+        self.assertIn("変更範囲  失敗 1", self.screen("resume", self.cid))
+        self.assertFalse(view["details"]["artifact_available"])
+
     def test_failed_baseline_is_not_a_model_timeout(self):
         self.start()
         self.plan(dict(TASK, checks=[dict(TASK["checks"][0], red="UNEXPECTED")]))
         failure = self.effect("run", "--plan", self.pid, expect=1)
         self.assertEqual(failure["run_diagnosis"]["decision"], "inspect_baseline")
         self.assertNotIn("focus", failure["run_diagnosis"])
+        text = self.screen("resume", self.cid)
+        self.assertIn("変更前  失敗 1", text)
+        self.assertIn("変更後  未実施 1", text)
+        self.assertNotIn("候補検査（失敗）", text)
         self.assertFalse((self.tools / "calls").exists())
         self.assertEqual(fingerprint(self.repo), self.original)
 
@@ -1494,7 +1581,9 @@ exit 0
         self.assertNotIn("other_operations", self.board())
 
     def test_newest_review_failure_blocks_old_success(self):
-        self.candidate()
+        self.start("--budget", "20", "--study-limit", "13")
+        self.plan()
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
         self.track(0, goal="レビュー", steps=[dict(id="r", name="レビュー", check="差分を確認", kind="review",
                                                case=self.cid, request="review", at=self.rev)])
         self.effect("review", "--run", self.rid)
@@ -1507,6 +1596,12 @@ exit 0
         self.assertEqual(self.board()["done"], 0)
         self.assertEqual(view["details"]["review"]["status"], "failed")
         self.call(*self.apply_args(), expect=4)
+        # Later investigations must not make an old review count again on a shorter history page.
+        (self.tools / "fail").unlink()
+        for i in range(13):
+            self.effect("study", "--question", f"条件の確認{i}", key=f"study-{i}")
+        self.assertEqual(self.board()["counts"], {"stale": 1})
+        self.assertEqual(self.board("--step", "r")["counts"], {"stale": 1})
         self.assertEqual(fingerprint(self.repo), self.original)
 
     def test_contradictory_replay_and_tampered_preview(self):
@@ -1919,9 +2014,45 @@ os.execv(git, [git, *sys.argv[1:]])
     def test_interruption_after_git_write(self):
         self.interrupt_apply(True)
 
+    def test_failed_correction_warns_even_when_the_old_plan_still_looks_valid(self):
+        self.start()
+        self.plan()
+        revision = self.rev
+        marker, = self.policy.parent.glob("sol-bridge/*.json")
+        integer = "0 を整数のまま返す"
+        correction = ("note", "--kind", "constraint", "--text", integer)
+        marker.chmod(0o400)
+        try:
+            failure = self.change(*correction, expect=1)
+        finally:
+            marker.chmod(0o600)
+        self.assertEqual(failure["error"]["code"], "registration_read_only")
+        self.assertIn("古い計画で進まず", failure["next"])
+        self.assertIn("show", failure["next"])
+        current = self.call("status", self.cid)
+        self.assertEqual((current["revision"], current["plan_valid"]), (revision, True))
+        self.assertEqual(self.call("draft", self.cid)["data"]["task"]["constraints"], TASK["constraints"])
+        self.change(*correction)
+        self.assertFalse(self.call("status", self.cid)["plan_valid"])
+        self.assertEqual(self.call("draft", self.cid)["data"]["task"]["constraints"],
+                         [*TASK["constraints"], integer])
+        self.assertFalse((self.tools / "calls").exists())
+        self.assertEqual(fingerprint(self.repo), self.original)
+
     def test_holdout_catches_a_public_pass(self):
         self.start()
         self.plan()
+        # A correction adds a condition. Dropping the existing default would change the request.
+        integer = "0 を整数のまま返す"
+        self.change("note", "--kind", "constraint", "--text", integer, "--human-ref", "fixture-correction")
+        conditions = [*TASK["constraints"], integer]
+        self.assertEqual(self.call("draft", self.cid)["data"]["task"]["constraints"], conditions)
+        zero, control, independent = TASK["checks"]
+        typed = dict(independent, covers=[integer])
+        dropped = dict(TASK, constraints=[integer], checks=[zero, typed])
+        self.change("plan", "--task", "-", body=dropped, expect=2)
+        task = dict(TASK, constraints=conditions, checks=[zero, control, typed])
+        self.pid = self.change("plan", "--task", "-", body=task)["plan_id"]
         (self.tools / "wrong").touch()
         failed = self.effect("run", "--plan", self.pid, expect=1)
         self.assertEqual(failed["operation"]["holdout_failures"], 1)
@@ -1930,6 +2061,7 @@ os.execv(git, [git, *sys.argv[1:]])
         self.assertNotEqual(current["verification"]["status"], "passed")
         view = self.call("resume", self.cid, "--json")
         self.assertEqual(view["operation"]["status"], "failed")
+        self.assertEqual([r["text"] for r in view["details"]["conditions"] if r["kind"] == "constraint"], conditions)
         self.assertGreater(view["details"]["phases"]["holdout"]["failed"], 0)
         self.assertFalse(view["details"]["artifact_available"])
         self.assertEqual(fingerprint(self.repo), self.original)

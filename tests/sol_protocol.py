@@ -493,7 +493,14 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         self.assertFalse((self.root / "replacement").exists())
         marker, = (self.config / "sol-bridge").glob("*.json")
         marker.chmod(0o400)
-        self.assertEqual(self.cli("doctor", env=env, exit=1)["error"]["code"], "registration_read_only")
+        diagnosis = self.cli("doctor", env=env, exit=1)
+        self.assertEqual(diagnosis["error"]["code"], "registration_read_only")
+        self.assertNotIn("古い計画", diagnosis["next"])
+        failed = self.cli("note", "case-a", "--kind", "constraint", "--text", "条件", "--revision", "1",
+                          env=env, exit=1)
+        self.assertEqual(failed["error"], diagnosis["error"])
+        self.assertIn("古い計画で進まず", failed["next"])
+        self.assertIn(diagnosis["next"], failed["next"])
         self.cli("list", env=env)
         marker.chmod(0o600)
         state.rename(self.root / "disconnected")
@@ -750,7 +757,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 
     def test_recovery_separates_public_regressions_and_uncertain_attempts(self):
         sys.path.insert(0, str(BRIDGE.parent))
-        from dashboard import run_diagnosis
+        from dashboard import phase_counts, run_diagnosis
         state = dict(case_id="c", input_state="current", status="failed", plan_valid=True, input_sha256="i",
                      plan_id="p", run_id="r", stage="model", attempt=1, candidate_sha256=None)
         run = dict(action="run", status="failed", input_sha256="i", plan_id="p", run_id="r", request_id="req",
@@ -769,6 +776,8 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         def observe(**overrides):
             return run_diagnosis(client, state, [dict(run, **overrides)], budget, task, rows)
 
+        self.assertEqual(phase_counts(rows), {"before": {"passed": 3}, "replay": {"not_run": 1},
+                                             "after": {"not_run": 4}, "holdout": {"passed": 1, "not_run": 1}})
         self.assertEqual(observe()["pending"], ["one", "two"])
         self.assertNotIn("private", str(observe()))
         self.assertIsNone(observe(plan_id="other"))
@@ -792,6 +801,31 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         self.assertNotIn("focus", observe())
         del rows[-1]
         self.assertNotIn("focus", observe())
+
+    def test_work_reads_through_the_linked_review_across_pages(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from progress import case_view, check_record
+        from protocol import Client, Stop
+
+        history = [dict(id=f"op-{i}", request_id=f"q-{i}", status="succeeded", action="study")
+                   for i in range(201)]
+        target = dict(plan_id="plan", run_id="run", input_sha256="input")
+        history[99].update(target, action="review", status="failed")
+        history[100].update(target, action="review")
+        state = dict(target, case_id="c", project_id="p", revision=3, input_state="current", status="checked",
+                     plan_valid=True, source="src", candidate_sha256="candidate", open_count=0,
+                     verification={"status": "passed"}, operation=history[0])
+        first = dict(state, data=dict(total=201, operations=history[:100]))
+        second = dict(state, data=dict(total=201, operations=history[100:200]))
+        client = object.__new__(Client)
+        rows = [dict(kind="review", request="q-100")]
+        with patch.object(client, "call", side_effect=[state, first, second]) as read:
+            view = case_view(client, None, "c", rows, False)
+            read.assert_called_with("history", "c", "--offset", 100, "--limit", 100)
+        self.assertIsNone(check_record(view, view["ops"]["q-100"]))
+        with patch.object(client, "call", side_effect=[state, first, dict(second, revision=4)]):
+            with self.assertRaisesRegex(Stop, "revision_conflict"):
+                case_view(client, None, "c", rows, False)
 
     def test_observation_boundaries_and_duplicates(self):
         sys.path.insert(0, str(BRIDGE.parent))
