@@ -5,7 +5,7 @@ pub mod prompt;
 pub mod session;
 pub mod stop;
 mod target;
-mod verify;
+pub(crate) mod verify;
 
 use crate::cli::HookEvent;
 use crate::policy::{
@@ -23,7 +23,7 @@ use std::process::Command;
 use std::time::Instant;
 
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::OpenOptionsExt;
 
 /// Structured outcome produced by running a hook handler.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -559,9 +559,7 @@ impl GitContext {
             .unwrap_or(&fallback_name)
             .to_string();
 
-        let branch = run_git(root, &["symbolic-ref", "--short", "HEAD"])
-            .or_else(|| run_git(root, &["rev-parse", "--abbrev-ref", "HEAD"]))
-            .unwrap_or_else(|| "detached".to_string());
+        let branch = local_branch(root).unwrap_or_else(|| "detached".to_string());
 
         let is_worktree = detect_is_worktree(root);
 
@@ -598,22 +596,40 @@ fn detect_is_worktree(repo_root: &Path) -> bool {
     }
 }
 
-pub fn run_git(cwd: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
+pub(super) const GIT_CONTEXT: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+];
+
+fn git_command(cwd: &Path) -> Option<Command> {
+    let mut cmd = Command::new(crate::validate::external_executable("git", cwd)?);
+    for key in GIT_CONTEXT {
+        cmd.env_remove(key);
+    }
+    cmd.envs([("GIT_TERMINAL_PROMPT", "0"), ("GIT_OPTIONAL_LOCKS", "0")])
         .arg("-C")
-        .arg(cwd)
-        .args(args)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if s.is_empty() {
-        None
-    } else {
-        Some(s)
-    }
+        .arg(cwd);
+    Some(cmd)
+}
+
+fn local_branch(cwd: &Path) -> Option<String> {
+    let reference = run_git(cwd, &["symbolic-ref", "--quiet", "HEAD"])?;
+    let branch = reference.strip_prefix("refs/heads/")?;
+    (!branch.is_empty() && !branch.contains(char::is_whitespace)).then(|| branch.to_string())
+}
+
+pub fn run_git(cwd: &Path, args: &[&str]) -> Option<String> {
+    let raw = verify::capture(
+        git_command(cwd)?.args(args),
+        std::time::Duration::from_millis(700),
+        16384,
+    )?;
+    let output = String::from_utf8(raw).ok()?;
+    let line = output.strip_suffix('\n').unwrap_or(&output);
+    (!line.is_empty() && !line.contains(['\n', '\r', '\0'])).then(|| line.to_string())
 }
 
 /// Persistent per-session runtime state stored at `<codex_home>/state/<session_id>.json`.
@@ -668,33 +684,47 @@ impl SessionState {
 
     pub fn load(codex_home: &Path, session_id: &str) -> Option<Self> {
         let path = Self::state_path(codex_home, session_id);
+        if codex_home.join("state").is_symlink() || !crate::regular_or_absent(&path) {
+            return None;
+        }
         let raw = fs::read_to_string(path).ok()?;
         serde_json::from_str(&raw).ok()
     }
 
     pub fn save(&self, codex_home: &Path) -> Result<(), String> {
-        let dir = codex_home.join("state");
-        fs::create_dir_all(&dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
-        #[cfg(unix)]
-        {
-            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
-        }
-
+        use std::io::Write;
+        let dir = crate::runtime_dir(codex_home, "state")?;
         let path = Self::state_path(codex_home, &self.session_id);
-        let content = serde_json::to_string_pretty(self)
-            .map_err(|e| format!("failed to serialize session state: {e}"))?;
-        fs::write(&path, content)
-            .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+        if !crate::regular_or_absent(&path) {
+            return Err("check the session state file type and links".into());
+        }
+        let content = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        // Readers only observe complete snapshots, including during concurrent hook calls.
+        let staged = dir.join(format!(
+            ".session-{}-{}",
+            std::process::id(),
+            Utc::now().timestamp_micros()
+        ));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
         #[cfg(unix)]
+        options.mode(0o600);
+        let mut file = options.open(&staged).map_err(|e| e.to_string())?;
+        if let Err(e) = file
+            .write_all(&content)
+            .and_then(|_| fs::rename(&staged, &path))
         {
-            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+            let _ = fs::remove_file(staged);
+            return Err(format!("cannot save session state: {e}"));
         }
         Ok(())
     }
 
     pub fn remove(codex_home: &Path, session_id: &str) {
         let path = Self::state_path(codex_home, session_id);
-        let _ = fs::remove_file(path);
+        if !codex_home.join("state").is_symlink() && crate::regular_or_absent(&path) {
+            let _ = fs::remove_file(path);
+        }
     }
 }
 

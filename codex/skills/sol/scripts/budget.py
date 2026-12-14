@@ -99,7 +99,18 @@ def reserve_pair(fd, reference):
 
 @contextmanager
 def lease(path, action, client=None, case=None, files=None, independent=None):
-    """POSIX byte ranges on the activation itself. No lock file, content writes or waiting."""
+    """Keep disable local, but coordinate execution and apply across registrations of one store."""
+    with reserve(path, action, client, case, files, independent):
+        if client and "anchor" in client.config:
+            anchor = client.state / (".sol-bridge-" + client.project)
+            with reserve(anchor, action, client, case, files, independent, shared_store=True):
+                yield
+        else:
+            yield
+
+
+@contextmanager
+def reserve(path, action, client, case, files, independent, *, shared_store=False):
     with os.fdopen(os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK), "r+b") as stream:
         fd = stream.fileno()
         meta = os.fstat(fd)
@@ -125,6 +136,9 @@ def lease(path, action, client=None, case=None, files=None, independent=None):
                 keys.extend([("name", name), ("file", info.st_dev, info.st_ino)])
             for key in keys:
                 require(take(fd, 3 + int(digest(key)[:15], 16), 1), "overlapping_study", 4)
-        require(os.path.samestat(meta, path.lstat()) and (not client or
-                sha(stream.read(8193)) == client.registration), "configuration_changed", 4)
+        require(os.path.samestat(meta, path.lstat()), "configuration_changed", 4)
+        if shared_store:
+            require(digest([meta.st_dev, meta.st_ino]) == client.config["anchor"], "state_changed", 4)
+        elif client:
+            require(sha(stream.read(8193)) == client.registration, "configuration_changed", 4)
         yield

@@ -52,13 +52,13 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 | 01　設定 [L65](../../crates/codex-harness/src/hooks/stop.rs#L65) | ポリシーを読み込めないときは警告。続いて `stop_hook_active` が真なら再検証を止め、回数をリセットする。 |
 | 02　起点 [L31](../../crates/codex-harness/src/hooks/target.rs#L31) | 作業ディレクトリ `cwd` を実体のパスに直す。Git のルートが分かればそこ、分からなければ現在地を外側とする。 |
 | 03　明示あり [L38](../../crates/codex-harness/src/hooks/target.rs#L38) | `.codex-harness-profile` の指定先を 1 件だけ採用。目印が不正なら中断。別のリポジトリへ切り替えない。 |
-| 04　Git 内 [L47](../../crates/codex-harness/src/hooks/target.rs#L47) | 目印がなければ検出済みの Git ルートを確認。子の Git を勝手に選ばない。ルート不明でも現在地に `.git` があれば取得エラー扱い。 |
-| 05　Git の外 [L57](../../crates/codex-harness/src/hooks/target.rs#L57) | 現在地の直下にある実ディレクトリのうち `.git` を含むものを並べて全件採用。孫は探さない。ゼロなら対象外。 |
-| 06　入口 [L20](../../crates/codex-harness/src/hooks/target.rs#L20) | 検査ファイル、標準配置では `.codex` 自体もリンクなら不正。検査ファイルが単に存在しない場合の判定は、差分の確認より後。 |
+| 04　Git 内 [L47](../../crates/codex-harness/src/hooks/target.rs#L47) | 目印がなければ検出済みの Git ルートを確認。子の Git を勝手に選ばない。ルートが不明で現在地か上位のディレクトリに `.git` があれば取得エラー扱い。 |
+| 05　Git の外 [L59](../../crates/codex-harness/src/hooks/target.rs#L59) | 現在地の直下にある実ディレクトリのうち `.git` を含むものを並べて全件採用。孫は探さない。ゼロなら対象外。 |
+| 06　入口 [L19](../../crates/codex-harness/src/hooks/target.rs#L19) | 検査ファイル、標準配置では `.codex` 自体もリンクなら不正。検査ファイルが単に存在しない場合の判定は、差分の確認より後。 |
 
 初期化が対象を自動で選ぶときは候補が 1 件に限られます。目印なしで Stop が Git の外から調べる場合には、複数件を扱います。
 
-**原文**　[`target.rs L20`](../../crates/codex-harness/src/hooks/target.rs#L20)
+**原文**　[`target.rs L19`](../../crates/codex-harness/src/hooks/target.rs#L19)
 
 [この章の先頭へ](#chapter)
 
@@ -70,17 +70,17 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 
 | 項目 | どう読むか |
 | --- | --- |
-| `--porcelain=v2` [L195](../../crates/codex-harness/src/hooks/target.rs#L195) | プログラム向けの形式。通常の変更は `1`、未解決の競合は `u`、未追跡は `?` の記録として受け取る。 |
-| `--branch` [L215](../../crates/codex-harness/src/hooks/target.rs#L215) | 先頭情報の `branch.oid` を基準の版にする。最初のコミット前なら `(initial)`。これを取得できない場合も失敗。 |
+| `--porcelain=v2` [L197](../../crates/codex-harness/src/hooks/target.rs#L197) | プログラム向けの形式。通常の変更は `1`、未解決の競合は `u`、未追跡は `?` の記録として受け取る。 |
+| `--branch` [L212](../../crates/codex-harness/src/hooks/target.rs#L212) | 先頭情報の `branch.oid` を基準の版にする。最初のコミット前なら `(initial)`。これを取得できない場合も失敗。 |
 | `-z` | ファイル名をゼロバイトで区切る。空白、引用符、矢印が名前に含まれても区別できる。UTF-8 として読めない結果は失敗扱い。 |
 | `--no-renames` | 名前の変更を削除・追加として扱う。ステージした変更と、まだステージしていない変更を含む。 |
 | `-uall` | 未追跡のファイルも 1 件ずつ含める。Git が無視している未追跡ファイルは通常は含まれない。 |
-| 除外 [L202](../../crates/codex-harness/src/hooks/target.rs#L202) | `__pycache__` を含むものと `*.pyc` を対象外にする。これだけが変わった場合は検査を起動しない。 |
+| 除外 [L204](../../crates/codex-harness/src/hooks/target.rs#L204) | `__pycache__` を含むものと `*.pyc` を対象外にする。これだけが変わった場合は検査を起動しない。 |
 | 保護対象 [L113](../../crates/codex-harness/src/hooks/stop.rs#L113) | 一覧中の相対パスが保護規則に合えば、中身の確認を進めず `VERIFY_INPUT_UNKNOWN` とする。 |
 
 `require_git_dirty_to_verify = true` が既定です。全対象で変更がなければ検査を省きます。すでにコミットした箇所の試験には自分で検査を実行します。
 
-**原文**　[`target.rs L187`](../../crates/codex-harness/src/hooks/target.rs#L187) · [`stop.rs L99`](../../crates/codex-harness/src/hooks/stop.rs#L99)
+**原文**　[`target.rs L189`](../../crates/codex-harness/src/hooks/target.rs#L189) · [`stop.rs L99`](../../crates/codex-harness/src/hooks/stop.rs#L99)
 
 [この章の先頭へ](#chapter)
 
@@ -134,16 +134,16 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 
 | 項目 | どう読むか |
 | --- | --- |
-| `target_id` [L170](../../crates/codex-harness/src/hooks/target.rs#L170) | 対象リポジトリのパスの並びから作る識別値。どこを調べたかの対応づけに使う。 |
-| `revision` [L171](../../crates/codex-harness/src/hooks/target.rs#L171) | 対象ごとの基準のコミットをまとめた識別値。Git のコミット番号そのものとは違う。 |
-| `snapshot` [L149](../../crates/codex-harness/src/hooks/target.rs#L149) | 外側の場所、Git 状態の生データ、各変更パスの情報をまとめる。ステージした中身の識別子も Git 状態に含む。 |
-| ファイルの情報 [L245](../../crates/codex-harness/src/hooks/target.rs#L245) | 種類、Unix のモード、長さ、通常ファイルなら内容を 32,768 バイトずつ読み込む。リンクならリンク先の文字列、削除済みなら不在の印。 |
-| `script_id` [L163](../../crates/codex-harness/src/hooks/target.rs#L163) | 検査入口の相対パスとファイル情報を別に照合する。実行中に検査自体が書き換わった場合も扱える。 |
+| `target_id` [L172](../../crates/codex-harness/src/hooks/target.rs#L172) | 対象リポジトリのパスの並びから作る識別値。どこを調べたかの対応づけに使う。 |
+| `revision` [L173](../../crates/codex-harness/src/hooks/target.rs#L173) | 対象ごとの基準のコミットをまとめた識別値。Git のコミット番号そのものとは違う。 |
+| `snapshot` [L151](../../crates/codex-harness/src/hooks/target.rs#L151) | 外側の場所、Git 状態の生データ、各変更パスの情報をまとめる。ステージした中身の識別子も Git 状態に含む。 |
+| ファイルの情報 [L242](../../crates/codex-harness/src/hooks/target.rs#L242) | 種類、Unix のモード、長さ、通常ファイルなら内容を 32,768 バイトずつ読み込む。リンクならリンク先の文字列、削除済みなら不在の印。 |
+| `script_id` [L165](../../crates/codex-harness/src/hooks/target.rs#L165) | 検査入口の相対パスとファイル情報を別に照合する。実行中に検査自体が書き換わった場合も扱える。 |
 | `changed` [L197](../../crates/codex-harness/src/hooks/stop.rs#L197) | 一致は `false`、不一致は `true`。再取得できなければ値なし。実行結果が失敗なら失敗を先に報告し、成功時だけ一致を合格の条件にする。 |
 
 識別値は `DefaultHasher` による 16 桁のローカルな照合用です。検査の省略や本人確認には使いません。環境変数、外部サービス、途中で変化して元に戻った状態までは証明できません。
 
-**原文**　[`target.rs L144`](../../crates/codex-harness/src/hooks/target.rs#L144) · [`target.rs L239`](../../crates/codex-harness/src/hooks/target.rs#L239) · [`stop.rs L213`](../../crates/codex-harness/src/hooks/stop.rs#L213)
+**原文**　[`target.rs L146`](../../crates/codex-harness/src/hooks/target.rs#L146) · [`target.rs L236`](../../crates/codex-harness/src/hooks/target.rs#L236) · [`stop.rs L213`](../../crates/codex-harness/src/hooks/stop.rs#L213)
 
 [この章の先頭へ](#chapter)
 
@@ -155,11 +155,11 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 
 | 項目 | どう読むか |
 | --- | --- |
-| 起動 [L23](../../crates/codex-harness/src/hooks/verify.rs#L23) | 外側を作業場所にして `--fast` を付け、標準入力を閉じる。直接起動が権限エラーのときだけ Bash で試す。他の起動失敗は検査失敗。 |
+| 起動 [L23](../../crates/codex-harness/src/hooks/verify.rs#L23) | 外側を作業場所にして `--fast` を付け、標準入力を閉じる。直接起動が権限エラーで、リンクではない通常ファイルに実行ビットがない場合だけ Bash で試す。実行ビットがあるファイルの起動を OS が拒否した場合は検査失敗。 |
 | 検査の制限 [L6](../../codex/harness-policy.toml#L6) | `verify_timeout_secs = 120`。起動開始から計測し、標準出力・標準エラーの読み取りと終了待ちに同じ残り時間を使う。 |
-| 出力の回収 [L108](../../crates/codex-harness/src/hooks/verify.rs#L108) | 二つの出力を別々に 8,192 バイトずつ読み、最大 4 チャンクの待ち行列で渡す。子孫が出力を開いたままでも締切を置く。 |
-| 終了の確認 [L129](../../crates/codex-harness/src/hooks/verify.rs#L129) | 出力が閉じても本人が終わったとは限らない。残り時間と 20 ミリ秒のうち短い方を上限に、終了の有無を確かめ直す。 |
-| 回収できない場合 [L53](../../crates/codex-harness/src/hooks/verify.rs#L53) | Unix では子を別のプロセス群で起動。期限切れや回収エラーならその群と子の終了処理を試みる。確認不能なら警告を添える。 |
+| 出力の回収 [L144](../../crates/codex-harness/src/hooks/verify.rs#L144) | 二つの出力を別々に 8,192 バイトずつ読み、最大 4 チャンクの待ち行列で渡す。子孫が出力を開いたままでも締切を置く。 |
+| 終了の確認 [L165](../../crates/codex-harness/src/hooks/verify.rs#L165) | 出力が閉じても本人が終わったとは限らない。残り時間と 20 ミリ秒のうち短い方を上限に、終了の有無を確かめ直す。 |
+| 回収できない場合 [L98](../../crates/codex-harness/src/hooks/verify.rs#L98) | Unix では子を別のプロセス群で起動。期限切れや回収エラーならその群と子の終了処理を試みる。確認不能なら警告を添える。 |
 | フックの制限 [L66](../../codex/hooks.json#L66) | `hooks.json` の Stop は 130 秒。前後の Git 状態取得、照合、記録にも時間が必要。外側の期限切れでは結果の行が残らないことがある。 |
 
 この制限は Stop が呼ぶ検査に適用されます。ターミナルから自分で `verify.sh` を呼んだときに、この実行管理が自動で付くわけではありません。
@@ -177,15 +177,15 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 | 項目 | どう読むか |
 | --- | --- |
 | 旧版の判定 [L180](../../crates/codex-harness/src/hooks/stop.rs#L180) | 組み込みの旧ひな型 `empty-verify-v1.txt` と長さもバイト列も完全に一致すれば、実行前に未設定扱い。似ているだけでは適用しない。 |
-| 保持する部分 [L169](../../crates/codex-harness/src/hooks/verify.rs#L169) | 標準出力と標準エラーの末尾をそれぞれ 16 KiB まで保持。冒頭が切れていたら最初の改行まで捨て、秘密の一部を残す危険を減らす。 |
-| 新版の判定 [L73](../../crates/codex-harness/src/hooks/verify.rs#L73) | 保持した標準出力と標準エラーを順につなぎ、`CODEX_VERIFY_UNCONFIGURED` の有無と終了 78 を両方確認。出力の時間順までは再現しない。 |
-| 報告する部分 [L75](../../crates/codex-harness/src/hooks/verify.rs#L75) | 秘密の置換を適用し、行末の空白と空行を除く。最大で末尾 20 行、その中の最後の 1,200 文字。時間切れや回収の警告は別に添える。 |
-| 出力がない失敗 [L93](../../crates/codex-harness/src/hooks/verify.rs#L93) | `Verification failed without output.` は異常終了したものの表示できる詳細がない状態。実際の検査を同じ場所で確かめる。 |
+| 保持する部分 [L206](../../crates/codex-harness/src/hooks/verify.rs#L206) | 標準出力と標準エラーの末尾をそれぞれ 16 KiB まで保持。冒頭が切れていたら最初の改行まで捨て、秘密の一部を残す危険を減らす。 |
+| 新版の判定 [L65](../../crates/codex-harness/src/hooks/verify.rs#L65) | 保持した標準出力と標準エラーを順につなぎ、`CODEX_VERIFY_UNCONFIGURED` の有無と終了 78 を両方確認。出力の時間順までは再現しない。 |
+| 報告する部分 [L67](../../crates/codex-harness/src/hooks/verify.rs#L67) | 秘密の置換を適用し、行末の空白と空行を除く。最大で末尾 20 行、その中の最後の 1,200 文字。時間切れや回収の警告は別に添える。 |
+| 出力がない失敗 [L85](../../crates/codex-harness/src/hooks/verify.rs#L85) | `Verification failed without output.` は異常終了したものの表示できる詳細がない状態。実際の検査を同じ場所で確かめる。 |
 | 未設定の通知 [L279](../../crates/codex-harness/src/hooks/stop.rs#L279) | 画面向け `systemMessage` と標準エラーで案内。停止回数をリセット。設定されるまで同じ作業を繰り返すようには求めない。 |
 
 独自の空スクリプトが 0 を返すと、未設定と見分けられない場合があります。失敗するはずの例が正しい理由で落ちることを確かめます。
 
-**原文**　[`empty-verify-v1.txt`](../../tests/fixtures/empty-verify-v1.txt) · [`templates/project-codex/.codex/verify.sh`](../../templates/project-codex/.codex/verify.sh) · [`verify.rs L169`](../../crates/codex-harness/src/hooks/verify.rs#L169)
+**原文**　[`empty-verify-v1.txt`](../../tests/fixtures/empty-verify-v1.txt) · [`templates/project-codex/.codex/verify.sh`](../../templates/project-codex/.codex/verify.sh) · [`verify.rs L206`](../../crates/codex-harness/src/hooks/verify.rs#L206)
 
 [この章の先頭へ](#chapter)
 
@@ -221,11 +221,11 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 | `POLICY_LOAD_FAILED` [L67](../../crates/codex-harness/src/hooks/stop.rs#L67) | warn<br>unknown | ポリシーを読み込めない。`validate` で設定の構文を調べ、`doctor` でリンクと配置を点検する。 |
 | `STOP_HOOK_ACTIVE_LOOP_GUARD` [L75](../../crates/codex-harness/src/hooks/stop.rs#L75) | warn<br>not_run | 前の Stop に続く再入の印。直前の失敗理由を確認し、実検査の結果を別に確かめる。 |
 | `NOT_A_GIT_REPO` [L85](../../crates/codex-harness/src/hooks/stop.rs#L85) | allow<br>not_applicable | Git の対象が見つからない。想定した起動場所か確認する。 |
-| `INVALID_VERIFY_TARGET` [L25](../../crates/codex-harness/src/hooks/target.rs#L25) | warn<br>unknown | 目印、相対パス、リポジトリの位置、検査入口のリンクを確認する。 |
-| `GIT_STATUS_FAILED` [L55](../../crates/codex-harness/src/hooks/target.rs#L55) | warn<br>unknown | 対象を Git として調べられない。開発先の存在と Git の状態を確かめる。 |
+| `INVALID_VERIFY_TARGET` [L24](../../crates/codex-harness/src/hooks/target.rs#L24) | warn<br>unknown | 目印、相対パス、リポジトリの位置、検査入口のリンクを確認する。 |
+| `GIT_STATUS_FAILED` [L57](../../crates/codex-harness/src/hooks/target.rs#L57) | warn<br>unknown | 対象を Git として調べられない。開発先の存在と Git の状態を確かめる。 |
 | `GIT_DIFF_FAILED` [L133](../../crates/codex-harness/src/hooks/stop.rs#L133) | warn<br>unknown | 追加行の差分を取得できない。対象の Git 差分を手動で確認する。 |
 
-**原文**　[`stop.rs L53`](../../crates/codex-harness/src/hooks/stop.rs#L53) · [`target.rs L20`](../../crates/codex-harness/src/hooks/target.rs#L20)
+**原文**　[`stop.rs L53`](../../crates/codex-harness/src/hooks/stop.rs#L53) · [`target.rs L19`](../../crates/codex-harness/src/hooks/target.rs#L19)
 
 **関連**　[理由を引く　② 実施の可否](#reason2) · [理由を引く　③ 実行の後](#reason3)
 

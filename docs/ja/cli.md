@@ -44,7 +44,7 @@
 
 フック内部で予期しない停止が起きた場合、メイン処理は送信前と実行前で終了 2、他のフックで終了 1 を返します。設定読込失敗とは区別します。
 
-**原文**　[`cli.rs`](../../crates/codex-harness/src/cli.rs) · [`main.rs L9`](../../crates/codex-harness/src/main.rs#L9) · [`lib.rs L15`](../../crates/codex-harness/src/lib.rs#L15)
+**原文**　[`cli.rs`](../../crates/codex-harness/src/cli.rs) · [`main.rs L9`](../../crates/codex-harness/src/main.rs#L9) · [`lib.rs L65`](../../crates/codex-harness/src/lib.rs#L65)
 
 [この章の先頭へ](#chapter)
 
@@ -100,7 +100,7 @@
 
 フックのコマンドは先頭の語を取り出し、ホームの表記を展開して直接または PATH で調べます。コマンド全体を試しに実行する検査ではありません。
 
-**原文**　[`validate.rs L29`](../../crates/codex-harness/src/validate.rs#L29) · [`validate.rs L342`](../../crates/codex-harness/src/validate.rs#L342)
+**原文**　[`validate.rs L29`](../../crates/codex-harness/src/validate.rs#L29) · [`validate.rs L378`](../../crates/codex-harness/src/validate.rs#L378)
 
 **関連**　[役・スキルと厳格検査](#strict)
 
@@ -114,16 +114,16 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| 役のファイル [L427](../../crates/codex-harness/src/validate.rs#L427) | `agents/` に 1 件以上の TOML が必要。各ファイルが読め、`description` と `developer_instructions` が空でない文字列かを調べる。 |
-| スキル [L525](../../crates/codex-harness/src/validate.rs#L525) | `skills/` の隠しフォルダー以外が対象。空の一覧は失敗。各 `SKILL.md` の冒頭にあるメタデータから名前と説明を確認する。 |
-| 冒頭の形式 [L604](../../crates/codex-harness/src/validate.rs#L604) | `---` で始まり `---` で閉じる。改行、引用符、複数行の記法の一部を処理。`name` と `description` を読む簡易解析で、YAML 全体の構文検査ではない。 |
-| 通常モード [L698](../../crates/codex-harness/src/validate.rs#L698) | Codex が見つかれば場所を参考表示。なければ本体の追加検査を省く。厳格モードで見つからなければ失敗。 |
-| 本体からの応答 [L731](../../crates/codex-harness/src/validate.rs#L731) | `checks/config.load` の設定解析が `ok`、起動警告なし、フックとスキルの警告が 0 のとき合格。個別警告数の欠落は 0 と扱う。 |
-| 応答が別形式 [L770](../../crates/codex-harness/src/validate.rs#L770) | 期待した項目を取り出せない場合はコマンドの終了状態に基づく。起動自体に失敗した場合は不合格。 |
+| 役のファイル [L478](../../crates/codex-harness/src/validate.rs#L478) | `agents/` に 1 件以上の TOML が必要。各ファイルが読め、`description` と `developer_instructions` が空でない文字列かを調べる。 |
+| スキル [L576](../../crates/codex-harness/src/validate.rs#L576) | `skills/` の隠しフォルダー以外が対象。空の一覧は失敗。各 `SKILL.md` の冒頭にあるメタデータから名前と説明を確認する。 |
+| 冒頭の形式 [L655](../../crates/codex-harness/src/validate.rs#L655) | `---` で始まり `---` で閉じる。改行、引用符、複数行の記法の一部を処理。`name` と `description` を読む簡易解析で、YAML 全体の構文検査ではない。 |
+| 通常モード [L749](../../crates/codex-harness/src/validate.rs#L749) | Codex が見つかれば場所を参考表示。なければ本体の追加検査を省く。厳格モードで見つからなければ失敗。 |
+| 本体からの応答 [L783](../../crates/codex-harness/src/validate.rs#L783) | `checks/config.load` の状態と設定解析が `ok` で、起動警告がなく、フックとスキルの個別警告数が 0 または未記載なら設定の確認は合格。認証など他の項目の失敗は別途確認する。 |
+| 応答が別形式 [L784](../../crates/codex-harness/src/validate.rs#L784) | 期待する結果がない、起動できない、20 秒の期限を超えた、出力が上限を超えた場合は不合格。 |
 
 検査件数は配布元のファイルや利用者側に加えたスキルにより変わります。設定が読めることと、実際の依頼で全フックが呼ばれることは別に確かめます。
 
-**原文**　[`validate.rs L791`](../../crates/codex-harness/src/validate.rs#L791)
+**原文**　[`validate.rs L815`](../../crates/codex-harness/src/validate.rs#L815)
 
 [この章の先頭へ](#chapter)
 
@@ -135,18 +135,18 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| 本体 [L68](../../crates/codex-harness/src/doctor.rs#L68) | `codex --version` が実行できるか確認。表示される版は補助プログラムの版とは別。 |
-| リンクの健全性 [L98](../../crates/codex-harness/src/doctor.rs#L98) | 設定ルート直下と、`rules`、`agents`、`skills` 直下の隠し項目以外でリンク切れを調べる。全階層の点検ではない。 |
-| 個人の設定 [L177](../../crates/codex-harness/src/doctor.rs#L177) | `config.toml` はリンクでない通常ファイルが必要。消失や別形式も失敗。 |
-| 補助プログラム [L219](../../crates/codex-harness/src/doctor.rs#L219) | ホームの `.local/bin/codex-harness` が実行可能か確認。インストール先だけを変更するとこの確認先とずれる。 |
-| 必須ツール [L297](../../crates/codex-harness/src/doctor.rs#L297) | `git` と `jq`、検索用の `rg`。rg は PATH のほか、Codex 配布物内の候補も調べる。 |
-| 参考ツール [L317](../../crates/codex-harness/src/doctor.rs#L317) | ファイル検索の `fd`、GitHub 操作の `gh`。不足すると参考として表示。 |
-| 保存先 [L334](../../crates/codex-harness/src/doctor.rs#L334) | `state/` と `telemetry/` の存在。Unix はグループや他利用者への許可ビットが立っていれば失敗。標準の設定は 700。 |
-| 実際の通知 [L47](../../crates/codex-harness/src/doctor.rs#L47) | `--notify-test` を付けたときだけ試す。送信できない場合は参考扱い。 |
+| 本体 [L110](../../crates/codex-harness/src/doctor.rs#L110) | `codex --version` と `git --version` の実行をそれぞれ 4 秒まで確認する。作業対象の中にあるコマンドは使わない。 |
+| リンクの健全性 [L134](../../crates/codex-harness/src/doctor.rs#L134) | 設定ルート直下と、`rules`、`agents`、`skills` 直下の隠し項目以外でリンク切れを調べる。全階層の点検ではない。 |
+| 個人の設定 [L213](../../crates/codex-harness/src/doctor.rs#L213) | `config.toml` はリンクでない通常ファイルが必要。消失や別形式も失敗。 |
+| 補助プログラム [L255](../../crates/codex-harness/src/doctor.rs#L255) | 一括導入では `hooks.json` の 7 イベントと呼び出し先、プラグインでは有効化設定と一括導入との重複を確認。実際の登録・信頼は `status` や `/hooks` で照合する。 |
+| ポリシー [L57](../../crates/codex-harness/src/doctor.rs#L57) | 導入方式に応じた `harness-policy.toml` の存在と読み込みを確認する。 |
+| 参考ツール [L337](../../crates/codex-harness/src/doctor.rs#L337) | `jq`、`rg`、`fd`、`gh`、`python3` の有無を表示。`rg` は Codex 同梱の候補も調べる。Sol 連携や開発検査にはそれぞれ必要なツールを用意する。 |
+| 保存先 [L374](../../crates/codex-harness/src/doctor.rs#L374) | `state/` と `telemetry/` は実ディレクトリで権限 700 が必要。作成・削除を試す。プラグインで未作成なら親の権限と書き込みを調べる。 |
+| 実際の通知 [L89](../../crates/codex-harness/src/doctor.rs#L89) | `--notify-test` を付けたときだけ試す。送信できない場合は参考扱い。 |
 
 `validate` は主にファイルの内容と参照先、`doctor` は主に配置と環境を調べます。両方通っても、検証スクリプトが正しい失敗を拾うかは別の問題です。
 
-**原文**　[`doctor.rs L25`](../../crates/codex-harness/src/doctor.rs#L25) · [`doctor.rs L389`](../../crates/codex-harness/src/doctor.rs#L389)
+**原文**　[`doctor.rs L30`](../../crates/codex-harness/src/doctor.rs#L30) · [`doctor.rs L447`](../../crates/codex-harness/src/doctor.rs#L447)
 
 [この章の先頭へ](#chapter)
 
@@ -160,14 +160,14 @@
 | --- | --- |
 | `--base FILE` [L158](../../crates/codex-harness/src/cli.rs#L158) | 必須。取り込む基準ファイル。このリポジトリでは `codex/config.base.toml`。 |
 | `--target FILE` [L216](../../crates/codex-harness/src/sync_config.rs#L216) | 反映先。省略時は設定ルートの `config.toml`。空なら空の表として扱い、不正な TOML や壊れたリンクはエラー。 |
-| `--check` [L221](../../crates/codex-harness/src/sync_config.rs#L221) | 書き込まない。既存の通常ファイルに基準の全項目が同じ値で入っていれば 0。欠落、値の違い、リンク、読込失敗などは 1。両方指定したときは表示より確認を優先。 |
-| `--dry-run` [L238](../../crates/codex-harness/src/sync_config.rs#L238) | 書き込まず統合後の全文を表示。端末固有の設定も含みうるため出力をそのまま共有しない。 |
+| `--check` [L228](../../crates/codex-harness/src/sync_config.rs#L228) | 書き込まない。既存の通常ファイルに基準の全項目が同じ値で入っていれば 0。欠落、値の違い、リンク、読込失敗などは 1。両方指定したときは表示より確認を優先。 |
+| `--dry-run` [L245](../../crates/codex-harness/src/sync_config.rs#L245) | 書き込まず統合後の全文を表示。端末固有の設定も含みうるため出力をそのまま共有しない。 |
 | 統合の規則 [L19](../../crates/codex-harness/src/sync_config.rs#L19) | 同じキーが双方で表なら中を再帰的に統合。値や配列なら基準側が置き換える。反映先だけにあるキーは残る。 |
 | 通常実行 [L135](../../crates/codex-harness/src/sync_config.rs#L135) | 既に合っていれば書き直さない。変更時には基準の先頭の `#:schema` 指示を残し再構成する。他のコメントや元の整形は失われうる。 |
 
 **例**　反映先だけにあるプロジェクトの設定は残ります。同じキーに別の推論強度があれば基準が優先します。単独で同期するときは自分で退避してください。
 
-**原文**　[`sync_config.rs L60`](../../crates/codex-harness/src/sync_config.rs#L60) · [`sync_config.rs L209`](../../crates/codex-harness/src/sync_config.rs#L209)
+**原文**　[`sync_config.rs L60`](../../crates/codex-harness/src/sync_config.rs#L60) · [`sync_config.rs L216`](../../crates/codex-harness/src/sync_config.rs#L216)
 
 **関連**　[導入スクリプトが行う変更](#installer)
 
@@ -181,16 +181,16 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| 引数と場所 [L11](../../scripts/install.sh#L11) | `-h`、`--help` は説明を表示。未知の引数は 2。`CODEX_HOME` と `BIN_DIR` が未指定なら `~/.codex` と `~/.local/bin`。 |
-| ビルド [L28](../../scripts/install.sh#L28) | 通常は PATH またはホームの Cargo で release ビルド。実行権のある成果物を一時名で配置し、権限 755 で置き換える。`--skip-build` はこのビルド・配置を省く。 |
-| 退避 [L69](../../scripts/install.sh#L69) | 必要になったときだけ `backup-pre-harness-日時` を設定ルートに作る。同じリンクなら維持。置換が必要な既存項目は相対位置を保って移し、欠けた元はスキップ。 |
-| 共通の 5 項目 [L101](../../scripts/install.sh#L101) | `AGENTS.md`、`hooks.json`、`harness-policy.toml`、`rules`、`agents` のリンクを作る。個人用 TOML は別に同期する。 |
-| プロファイルと手順 [L179](../../scripts/install.sh#L179) | プロファイルはファイルごと、各スキルはディレクトリごとにリンク。`skills` 自体がリンクなら退避して実ディレクトリを作る。システム用は対象外。 |
-| 状態と記録 [L208](../../scripts/install.sh#L208) | `state/` と `telemetry/` を作り、700 にする。最後に退避の有無と厳格検査・診断の案内を表示する。 |
+| 引数と場所 [L13](../../scripts/install.sh#L13) | `-h`、`--help` は説明を表示。未知の引数は 2。`CODEX_HOME` と `BIN_DIR` が未指定なら `~/.codex` と `~/.local/bin`。 |
+| ビルド [L61](../../scripts/install.sh#L61) | 通常は Cargo で `--release --locked` ビルド。`CARGO_TARGET_DIR` にも対応し、成果物を権限 755 で配置。`--skip-build` は既に `BIN_DIR` に実行可能な本体がある場合に使う。 |
+| 退避 [L89](../../scripts/install.sh#L89) | 必要になったときだけ `backup-pre-harness-日時.識別子` を設定ルートに作る。同じリンクなら維持。置換が必要な既存項目は相対位置を保って移し、欠けた元はスキップ。 |
+| 共通の 5 項目 [L129](../../scripts/install.sh#L129) | `AGENTS.md`、`hooks.json`、`harness-policy.toml`、`rules`、`agents` のリンクを作る。独自の `BIN_DIR` では `hooks.json` に実際の実行先を書き込んで配置する。個人用 TOML は別に同期する。 |
+| プロファイルと手順 [L218](../../scripts/install.sh#L218) | プロファイルはファイルごと、各スキルはディレクトリごとにリンク。`skills` 自体がリンクなら退避して実ディレクトリを作る。システム用は対象外。 |
+| 状態と記録 [L246](../../scripts/install.sh#L246) | `state/` と `telemetry/` を作り、700 にする。最後に退避の有無と厳格検査・診断の案内を表示する。 |
 
 `--skip-build` でも設定側の処理は進みます。途中の失敗で、それ以前のすべての変更が自動的に戻る保証はありません。退避対象は設定類であり、旧バイナリの自動退避は含みません。
 
-**原文**　[`install.sh`](../../scripts/install.sh) · [`install.sh L107`](../../scripts/install.sh#L107)
+**原文**　[`install.sh`](../../scripts/install.sh) · [`install.sh L136`](../../scripts/install.sh#L136)
 
 [この章の先頭へ](#chapter)
 
@@ -202,16 +202,16 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| 通常ファイル [L168](../../scripts/install.sh#L168) | 導入処理は先に `--check` を呼ぶ。基準と異なるなどで確認が通らなければ、同期前に現在のファイルをコピーして退避。 |
-| 読めるリンク [L141](../../scripts/install.sh#L141) | 導入処理はリンク先の内容をコピーして退避。同期処理はリンク元の位置に通常ファイルを置く。元のリンク先を書き換えない。 |
-| リンク切れ [L148](../../scripts/install.sh#L148) | 配布元の旧 `codex/config.toml` を指している場合のみ、Git の履歴から最新の追加・変更時点の内容を探す。退避先に元の参照と回収結果を残す。 |
+| 通常ファイル [L207](../../scripts/install.sh#L207) | 導入処理は先に `--check` を呼ぶ。基準と異なるなどで確認が通らなければ、同期前に現在のファイルをコピーして退避。 |
+| 読めるリンク [L174](../../scripts/install.sh#L174) | 導入処理はリンク先の内容をコピーして退避。同期処理はリンク元の位置に通常ファイルを置く。元のリンク先を書き換えない。 |
+| リンク切れ [L180](../../scripts/install.sh#L180) | 配布元の旧 `codex/config.toml` を指している場合のみ、Git の履歴から最新の追加・変更時点の内容を探す。退避先に元の参照と回収結果を残す。 |
 | 復旧できない場合 [L96](../../crates/codex-harness/src/sync_config.rs#L96) | 自動回収できなければエラーで中断。同期コマンド単独も、壊れたリンクの先を空とみなして書き込むことはしない。 |
-| 置き換え方 [L158](../../crates/codex-harness/src/sync_config.rs#L158) | 親ディレクトリを用意。近くにプロセス番号付きの一時ファイルを書き、権限を整えてから名前を変更する。 |
+| 置き換え方 [L158](../../crates/codex-harness/src/sync_config.rs#L158) | 親ディレクトリを用意。同じ場所に専用の一時ファイルを新規作成し、権限を整えてから名前を変更する。既存の一時ファイルは使わない。 |
 | 権限 [L144](../../crates/codex-harness/src/sync_config.rs#L144) | Unix では現行の通常ファイルの許可ビットを引き継ぐ。新規やリンクからの変換は原則 600。権限設定や置換の失敗時は一時物の除去を試みる。 |
 
 同期コマンド単独に導入スクリプトの退避手順は含まれません。設定のコピーにも個人情報が含まれうるので扱いに注意します。
 
-**原文**　[`install.sh L120`](../../scripts/install.sh#L120) · [`sync_config.rs L33`](../../crates/codex-harness/src/sync_config.rs#L33)
+**原文**　[`install.sh L157`](../../scripts/install.sh#L157) · [`sync_config.rs L33`](../../crates/codex-harness/src/sync_config.rs#L33)
 
 [この章の先頭へ](#chapter)
 

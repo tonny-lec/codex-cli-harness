@@ -50,6 +50,7 @@
 | 理由コード | 確認すること |
 | --- | --- |
 | `PROTECTED_PATH` | ファイル名を変える場合は、元のパスと移動先の両方を[保護パターン](hooks.md#protect)と照らし合わせます。設定例を作るときは実データを含めず、配布用のひな型を使います。 |
+| `GIT_CONTEXT_UNKNOWN` | 対象の作業場所で `git --version`、`git rev-parse --show-toplevel` と `git symbolic-ref --quiet HEAD` を確認します。別の Git 作業場所を指す環境変数やオプション、ブランチから離れた状態、実行権限や接続の問題を切り分けます。保護設定は維持してください。 |
 | `PROTECTED_BRANCH_COMMIT` | [実行場所の決まり方](hooks.md#workdir)を確認します。実際の作業先で `git status -sb` を実行し、ブランチと未コミットの差分を確認してから作業ブランチで進めます。 |
 
 期待と違う場合は、[回帰テストの入力例](tests.md#guard-cases)とツールが渡した項目を手元で比較します。報告には架空のフォルダー名と操作を使ってください。

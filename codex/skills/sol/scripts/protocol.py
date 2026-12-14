@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import selectors
 import signal
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -105,24 +106,85 @@ def worker():
             any((p / ".sol-worker").is_file() for p in (Path.cwd(), *Path.cwd().parents)))
 
 
-def environment(root, state, *, read_only=False):
-    # Keep Codex home (including its restrictions) but no forwarded Git context or credentials.
+def outside_project(path, root):
+    if path.is_relative_to(root):
+        return False
+    for parent in (path, *path.parents):
+        try:
+            (parent / ".git").lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        return False
+    return True
+
+
+def search_path(root, saved=None):
+    paths = []
+    for raw in saved if saved is not None else os.get_exec_path():
+        if not os.path.isabs(raw):
+            continue
+        try:
+            path = Path(raw).resolve(strict=True)
+            if (not path.is_dir() or path.is_relative_to(root) or os.pathsep in str(path)
+                    or (saved is not None and str(path) != raw)
+                    or path.stat().st_mode & 0o002):
+                continue
+            # No empty component (which means cwd), relative path, or link back into the checkout.
+            if any((path / name).resolve().is_relative_to(root) for name in ("python3", "git", "codex", "sol")):
+                continue
+            paths.append(str(path))
+        except (OSError, RuntimeError):
+            continue
+    return os.pathsep.join(dict.fromkeys(paths))
+
+
+def temporary(root, explicit, read_only):
+    choices = ([explicit] if explicit is not None else
+               [os.getenv(k) for k in ("TMPDIR", "TEMP", "TMP")] + ["/tmp", "/var/tmp"])
+    for raw in dict.fromkeys(choices):
+        if not raw or not os.path.isabs(raw):
+            continue
+        try:
+            path = Path(raw).resolve(strict=True)
+            info = path.stat()
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, os.getuid())
+                    or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)
+                    or not outside_project(path, root)):
+                continue
+            if not read_only:
+                with tempfile.TemporaryDirectory(prefix="sol-probe-", dir=path):
+                    return path
+            return path
+        except (OSError, RuntimeError):
+            continue
+    if read_only:
+        return None  # No scratch activity for passive queries, even with a disconnected volume.
+    raise Stop("unsafe_tmpdir", next="プロジェクト・Git 管理外の専用領域を SOL_TMPDIR で指定してください")
+
+
+def environment(root, state, *, read_only=False, config=None):
+    # Preserve restrictions, without forwarding Git context, startup files or credentials.
+    saved = config or {}
     keys = ("HOME", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "LANG", "LC_ALL",
             "LC_CTYPE", "USER", "LOGNAME", "SHELL", "CODEX_HARNESS_NO_TELEMETRY")
     env = {k: os.environ[k] for k in keys if k in os.environ}
-    bins = [p for p in os.get_exec_path() if os.path.isabs(p) and not Path(p).resolve().is_relative_to(root)]
-    # gettempdir probes for write access, even on a pure status query. A read-only
-    # Codex sandbox can read the registered records without creating scratch files.
-    if read_only:
-        tmp = Path(os.getenv("TMPDIR") or os.getenv("TEMP") or os.getenv("TMP") or "/tmp")
-        require(tmp.is_absolute() and tmp.is_dir(), "unsafe_tmpdir")
-        tmp = tmp.resolve()
-    else:
-        tmp = Path(tempfile.gettempdir()).resolve()
-    require(not tmp.is_relative_to(root) and not any((p / ".git").exists() for p in (tmp, *tmp.parents)),
-            "unsafe_tmpdir")
-    env.update(PATH=os.pathsep.join(bins), SOL_STATE_DIR=str(state), TMPDIR=str(tmp),
+    home = Path.home()
+    require(home.is_absolute() and not home.resolve().is_relative_to(root), "invalid_home")
+    require(saved.get("home", str(home.resolve())) == str(home.resolve()), "home_changed")
+    bins = search_path(root, saved.get("bins"))
+    require(bins and shutil.which("python3", path=bins), "python_unavailable")
+    explicit = saved.get("scratch", os.getenv("SOL_TMPDIR"))
+    if "scratch" in saved and "SOL_TMPDIR" in os.environ:
+        current = Path(os.environ["SOL_TMPDIR"])
+        require(current.is_absolute() and str(current.resolve()) == explicit, "scratch_changed")
+    tmp = temporary(root, explicit, read_only)
+    env.update(PATH=bins, SOL_STATE_DIR=str(state), SOL_TMPDIR=str(tmp) if tmp else "",
                PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1", GIT_TERMINAL_PROMPT="0")
+    if tmp:
+        env["TMPDIR"] = str(tmp)
+    if "state_id" in saved:
+        require(is_hash(saved["state_id"]), "invalid_config")
+        env["SOL_EXPECTED_STATE_ID"] = saved["state_id"]
     return env
 
 
@@ -322,14 +384,19 @@ class Client:
         reader._recovery_until = time.monotonic() + min(5, self.timeout)
         return reader
 
-    def __init__(self, binary, root, state, project=None, timeout=900, *, read_only=False):
+    def __init__(self, binary, root, state, project=None, timeout=900, *, read_only=False, config=None):
         self.root, self.state, self.project, self.timeout = root, state, project, timeout
-        self.env = environment(root, state, read_only=read_only)
+        self.config = config or {}
+        self.env = environment(root, state, read_only=read_only, config=self.config)
         self.binary = Path(binary)
         require(self.binary.is_absolute() and self.binary.is_file() and os.access(self.binary, os.X_OK)
                 and self.binary.resolve() == self.binary and not self.binary.is_relative_to(root), "sol_unavailable")
-        require(not state.is_relative_to(root) and state.resolve() == state, "unsafe_state")
+        require(state.is_absolute() and state.resolve() == state and outside_project(state, root), "unsafe_state")
+        # A missing or incompatible policy guard must stop before starting Sol.
+        self.guard(probe=True)
         caps = self.call("capabilities")["data"]
+        if "state_id" in self.config:
+            require("runtime_probe" in caps["features"], "incompatible_sol")
         require(caps["model"] == MODEL and any(type(v) is int and v == 1 for v in caps["schema_versions"])
                 and strings(caps["commands"]) and COMMANDS <= set(caps["commands"])
                 and strings(caps["features"]) and
@@ -344,12 +411,17 @@ class Client:
         if (package / ".codex-plugin/plugin.json").is_file():
             program = package / "bin/harness"
         else:
-            program = Path(os.getenv("CODEX_HARNESS_BIN") or Path.home() / ".local/bin/codex-harness")
-        require(program.is_absolute() and program.is_file() and not program.resolve().is_relative_to(self.root),
+            requested = os.getenv("CODEX_HARNESS_BIN")
+            bound = self.config.get("guard")
+            if requested and bound:
+                require(Path(requested).is_absolute() and str(Path(requested).resolve()) == bound, "guard_changed")
+            program = Path(bound or requested or Path.home() / ".local/bin/codex-harness")
+        require(program.is_absolute() and program.is_file() and os.access(program, os.X_OK)
+                and not program.resolve().is_relative_to(self.root),
                 "harness_unavailable")
-        return str(program)
+        return str(program.resolve())
 
-    def guard(self, paths=(), fields=None, task=None, *, until=None):
+    def guard(self, paths=(), fields=None, task=None, *, until=None, probe=False):
         """Check the parent policy before sharing files or running a check. No simulated events."""
         names, checks = list(paths), []
         if task:
@@ -361,6 +433,8 @@ class Client:
         payload = json.dumps(dict(paths=names, text=text, checks=checks), ensure_ascii=False).encode()
         rc, reply = execute([self.program(), "sol-guard"], self.root, self.env, 5, payload, 1024,
                             action="sol-guard", until=until)
+        if probe and rc:
+            raise Stop("guard_unavailable", next="sol-guard に対応する導入先とポリシーを確認してください")
         require(rc == 0 and decode(reply).get("allowed") is True, "policy_blocked", 2)
 
     def scan(self, files):
@@ -383,13 +457,31 @@ class Client:
         if batch:
             self.guard(fields="\n".join(batch))
 
-    def call(self, action, case=None, *args, body=b"", preview=False, monitor=None, until=None, request_id=None):
+    def readable_cases(self, limit):
+        doc = self.call("list", None, "--limit", str(limit))
+        for row in doc["data"]["cases"]:
+            if "error" in row:
+                raise Stop("environment" if row["error"] == "environment" else "storage_error")
+        return doc
+
+    def call(self, action, case=None, *args, **options):
+        try:
+            return self._call(action, case, *args, **options)
+        except Stop as exc:
+            # A contended SQLite reader may succeed once the writer finishes. Never repeat effects.
+            if action != "status" or str(exc) not in ("busy", "storage_error"):
+                raise
+            return self._call(action, case, *args, **options)
+
+    def _call(self, action, case=None, *args, body=b"", preview=False, monitor=None, until=None, request_id=None):
         if self._recovery_until is not None:
             require(action in ("status", "show", "history", "checks", "plan") and not body
                     and all(not str(arg).startswith("--task") for arg in args), "invalid_recovery")
             until = self._recovery_until if until is None else min(until, self._recovery_until)
+        if action == "artifacts":
+            require(self.env["SOL_TMPDIR"], "unsafe_tmpdir")
         if action == "create":
-            self.call("list", None, "--limit", "1")
+            self.readable_cases(1)
         command = [str(self.binary), "case", action, *([case] if case else []), *map(str, args),
                    "--repo", str(self.root), "--json"]
         seconds = self.timeout if action in EFFECTS and not preview else min(self.timeout, 30)

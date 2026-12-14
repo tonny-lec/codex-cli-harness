@@ -36,6 +36,8 @@ if action == "capabilities":
     sys.exit(int((folder/"code").read_text()))
 reply = json.loads((folder/"base").read_bytes())
 reply.update(command=action, project_id="a"*64, data={"total":0, "cases":[]})
+if action == "list" and (folder/"list-error").exists():
+    reply["data"] = dict(total=1, cases=[dict(case_id="case-a", error=(folder/"list-error").read_text())])
 if (folder/"other").exists():
     reply["project_id"] = "b"*64
 if (folder/"missing-data").exists():
@@ -256,10 +258,151 @@ runpy.run_path(sys.argv[0], run_name="__main__")"""
             p = subprocess.run([sys.executable, "-IB", "-c", probe, BRIDGE, *command], cwd=self.repo,
                                env=self.env, input="", text=True, capture_output=True, timeout=15)
             self.assertEqual(p.returncode, 0, p.stdout[:250])
-        bad = self.board(env=dict(self.env, TMPDIR=str(self.repo)), exit=1)
+        # A bad inherited hint can be replaced even in read-only mode. Explicit scratch stays strict.
+        self.board(env=dict(self.env, TMPDIR=str(self.repo)))
+        bad = self.cli("doctor", env=dict(self.env, SOL_TMPDIR=str(self.repo)), exit=1)
         self.assertEqual(bad["error"]["code"], "unsafe_tmpdir")
         self.cli("track", "example", exit=2)
         self.assertEqual(list(self.repo.iterdir()), [])
+
+    def test_private_legacy_registration_survives_upgrade_without_rewriting_permissions(self):
+        # v1 main() sets umask 077 before setup() creates this file with open("x").
+        info = self.repo.stat()
+        folder = self.config / "sol-bridge"
+        folder.mkdir(mode=0o700)
+        path = folder / f"{info.st_dev}-{info.st_ino}.json"
+        previous = os.umask(0o077)
+        try:
+            with path.open("x", encoding="utf-8") as stream:
+                json.dump(dict(version=1, binary=str(self.sol), state=str(self.root / "state"),
+                               project_id="a" * 64, timeout=900), stream)
+        finally:
+            os.umask(previous)
+        original = path.read_bytes()
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.cli("list")["data"]["total"], 0)
+        self.assertFalse(self.cli("doctor")["runtime"]["registration_bound"])
+        self.assertEqual(path.read_bytes(), original)
+        # A copy made with broader permissions needs an owner check, even for reads.
+        path.chmod(0o644)
+        before = (self.root / "log").read_bytes()
+        result = self.cli("list", exit=1)
+        self.assertEqual(result["error"]["code"], "unsafe_config")
+        self.assertIn("所有者", result["next"])
+        self.assertEqual(self.board(exit=1)["next"], result["next"])
+        self.assertEqual(self.cli("resume", "search", "--json", exit=1)["next"], result["next"])
+        self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+        self.assertEqual((self.root / "log").read_bytes(), before)
+        path.chmod(0o600)
+        self.assertEqual(self.cli("list")["data"]["total"], 0)
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_input_errors_are_distinct_from_unavailable_case_storage(self):
+        self.cli("enable", "--bin", self.sol)
+        for error, expected in [("environment", "environment"), ("storage_error", "storage_error"),
+                                ("unknown", "storage_error")]:
+            (self.root / "list-error").write_text(error)
+            for args in (("doctor",), ("create", "--goal", "case")):
+                result = self.cli(*args, exit=1)
+                self.assertEqual(result["error"]["code"], expected)
+                self.assertIn("権限", result["next"])
+            self.assertNotIn("create", (self.root / "log").read_text().splitlines())
+        (self.root / "list-error").unlink()
+        self.assertEqual(self.cli("doctor")["runtime"]["cases_checked"], 0)
+
+    def test_storage_failure_and_pinned_registration(self):
+        state = self.root / "state"
+        state.write_text("preserve")
+        env = dict(self.env, SOL_STATE_DIR=str(state))
+        for action in ("doctor", "enable"):
+            failed = self.cli(action, "--bin", self.sol, env=env, exit=1)
+            self.assertEqual(failed["error"]["code"], "storage_error")
+        self.assertEqual(state.read_text(), "preserve")
+        self.cli("list", exit=1)
+        state.rename(self.root / "saved")
+        enabled = self.cli("enable", "--bin", self.sol, env=env)
+        self.assertEqual(enabled["runtime"]["sol_probe"], "unsupported")
+        self.assertEqual(enabled["runtime"]["sandbox"], "untested")
+        isolated = dict(HOME=self.env["HOME"], CODEX_HOME=self.env["CODEX_HOME"], PATH=".:")
+        self.assertEqual(self.cli("list", env=isolated)["data"]["total"], 0)
+        changed = dict(env, SOL_STATE_DIR=str(self.root / "replacement"))
+        self.assertEqual(self.cli("list", env=changed, exit=1)["error"]["code"], "state_changed")
+        self.assertFalse((self.root / "replacement").exists())
+        marker, = (self.config / "sol-bridge").glob("*.json")
+        marker.chmod(0o400)
+        self.assertEqual(self.cli("doctor", env=env, exit=1)["error"]["code"], "registration_read_only")
+        self.cli("list", env=env)
+        marker.chmod(0o600)
+        state.rename(self.root / "disconnected")
+        self.assertEqual(self.cli("list", env=env, exit=1)["error"]["code"], "state_changed")
+        self.cli("disable")
+        self.assertFalse(state.exists())
+
+    def test_no_relative_home_or_child_interpreter_from_project(self):
+        self.cli("enable", "--bin", self.sol, env=dict(self.env, CODEX_HOME="."), exit=1)
+        path = self.repo / "python3"
+        path.write_text("#!/bin/sh\ntouch invoked\n")
+        path.chmod(0o700)
+        env = dict(self.env, PATH=str(self.repo) + ":.")
+        refused = self.cli("doctor", "--bin", self.sol, env=env, exit=1)
+        self.assertEqual(refused["error"]["code"], "python_unavailable")
+        self.assertFalse((self.repo / "invoked").exists())
+
+    def test_status_rechecks_once_and_never_replays_a_write(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from protocol import Client, Stop
+        client = object.__new__(Client)
+        calls = []
+
+        def busy(action, case, *args, **options):
+            calls.append(action)
+            raise Stop("storage_error")
+
+        client._call = busy
+        for action in ("status", "create", "run", "verify", "study"):
+            with self.assertRaises(Stop):
+                client.call(action, "case-a")
+        self.assertEqual(calls, ["status", "status", "create", "run", "verify", "study"])
+
+    def test_status_recovers_the_same_request_only_for_transient_storage_errors(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from protocol import Client, Stop
+        client = object.__new__(Client)
+        args = ("status", "case-a", "--request-id", "req-1")
+        result = {"status": "planned"}
+        for reason in ("busy", "storage_error"):
+            with patch.object(client, "_call", side_effect=[Stop(reason), result]) as query:
+                self.assertIs(client.call(*args), result)
+                self.assertEqual([call.args for call in query.call_args_list], [args, args])
+        with patch.object(client, "_call", side_effect=Stop("environment")) as query:
+            with self.assertRaisesRegex(Stop, "^environment$"):
+                client.call(*args)
+            query.assert_called_once_with(*args)
+
+    def test_status_retry_cannot_extend_a_recovery_deadline(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from protocol import Client, Stop
+        with patch.dict(os.environ, self.env):
+            client = Client(self.sol, self.repo, self.home, timeout=900)
+        with patch("protocol.time.monotonic", return_value=10):
+            reader = client.recovery_reader()
+            for supplied, expected in [(None, 15), (20, 15), (12, 12)]:
+                with patch("protocol.execute", side_effect=Stop("busy", 4)) as send:
+                    with self.assertRaisesRegex(Stop, "^busy$"):
+                        reader.call("status", "case-a", until=supplied)
+                    self.assertEqual([call.kwargs["until"] for call in send.call_args_list], [expected, expected])
+        self.assertEqual((self.root / "log").read_text().splitlines(), ["capabilities"])
+
+    def test_dedicated_scratch_does_not_block_a_status_read_when_disconnected(self):
+        scratch = self.root / "dedicated"
+        scratch.mkdir(mode=0o700)
+        env = dict(self.env, SOL_TMPDIR=str(scratch))
+        self.cli("enable", "--bin", self.sol, env=env)
+        scratch.rename(self.root / "offline")
+        self.assertEqual(self.cli("list")["data"]["total"], 0)
+        self.assertEqual(self.cli("doctor", exit=1)["error"]["code"], "unsafe_tmpdir")
+        self.assertEqual(self.cli("create", "--goal", "case", exit=1)["error"]["code"], "unsafe_tmpdir")
+        self.assertFalse(scratch.exists())
 
     def test_protocol_errors_no_activation(self):
         valid = json.dumps(CAPS)

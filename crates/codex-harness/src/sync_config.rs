@@ -168,26 +168,33 @@ fn write_atomic_regular_file(
         .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
 
     let tmp_name = format!(
-        ".{}.tmp.{}",
+        ".{}.tmp.{}.{}",
         target_path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("config.toml"),
-        std::process::id()
+        std::process::id(),
+        chrono::Utc::now().timestamp_micros()
     );
     let tmp_path = parent.join(tmp_name);
 
-    fs::write(&tmp_path, content).map_err(|e| {
-        format!(
-            "failed to write temporary config {}: {e}",
-            tmp_path.display()
-        )
-    })?;
+    use std::io::Write;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options
+        .open(&tmp_path)
+        .map_err(|e| format!("failed to create temporary config: {e}"))?;
+    if let Err(e) = file.write_all(content.as_bytes()) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("failed to write temporary config: {e}"));
+    }
 
     #[cfg(unix)]
     {
         let mode = existing_mode.unwrap_or(0o600);
-        if let Err(e) = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(mode)) {
+        if let Err(e) = file.set_permissions(fs::Permissions::from_mode(mode)) {
             let _ = fs::remove_file(&tmp_path);
             return Err(format!(
                 "failed to set permissions on {}: {e}",
@@ -286,6 +293,24 @@ multi_agent_v2 = true
 description = "Explorer"
 config_file = "agents/explorer.toml"
 "#
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stale_config_staging_file_is_never_reused() {
+        let dir = TempDir::new().unwrap();
+        let target = dir.path().join("config.toml");
+        let other = dir.path().join("preserve");
+        fs::write(&other, "unchanged").unwrap();
+        let stale = dir
+            .path()
+            .join(format!(".config.toml.tmp.{}", std::process::id()));
+        std::os::unix::fs::symlink(&other, &stale).unwrap();
+        write_atomic_regular_file(&target, "updated", None).unwrap();
+        assert_eq!(fs::read_to_string(&other).unwrap(), "unchanged");
+        assert_eq!(fs::read_to_string(&target).unwrap(), "updated");
+        assert!(!target.is_symlink());
+        assert!(stale.is_symlink());
     }
 
     #[test]

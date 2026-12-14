@@ -43,7 +43,7 @@ pub fn validate_codex_home(codex_home: &Path, strict: bool) -> ValidationReport 
     checks.push(check_policy(codex_home));
 
     // 4. hooks.json syntax & referenced command executables
-    checks.extend(check_hooks_json(codex_home));
+    checks.extend(check_hooks_json(codex_home, false));
 
     // 5. agents/*.toml
     checks.extend(check_agents_dir(codex_home));
@@ -236,7 +236,7 @@ fn check_policy(codex_home: &Path) -> ValidationCheck {
     }
 }
 
-fn check_hooks_json(codex_home: &Path) -> Vec<ValidationCheck> {
+pub(crate) fn check_hooks_json(codex_home: &Path, require_harness: bool) -> Vec<ValidationCheck> {
     let path = codex_home.join("hooks.json");
     let raw = match fs::read_to_string(&path) {
         Ok(s) => s,
@@ -295,6 +295,30 @@ fn check_hooks_json(codex_home: &Path) -> Vec<ValidationCheck> {
         detail: format!("valid JSON ({} command hook(s))", commands.len()),
     }];
 
+    if require_harness {
+        for (event, argument) in [
+            ("SessionStart", "session-start"),
+            ("SessionEnd", "session-end"),
+            ("PreToolUse", "pre-tool-use"),
+            ("PostToolUse", "post-tool-use"),
+            ("Stop", "stop"),
+            ("PermissionRequest", "permission-request"),
+            ("UserPromptSubmit", "user-prompt-submit"),
+        ] {
+            if !commands
+                .iter()
+                .any(|(key, command)| key == event && is_harness_command(command, argument))
+            {
+                checks.push(ValidationCheck {
+                    name: format!("hooks.json:{event}"),
+                    passed: false,
+                    advisory: false,
+                    detail: format!("missing codex-harness hook {argument}"),
+                });
+            }
+        }
+    }
+
     for (event_name, cmd_str) in commands {
         let check_name = format!("hooks.json:{event_name}");
         match verify_command_executable(&cmd_str) {
@@ -337,6 +361,18 @@ fn collect_hook_commands(
             }
         }
     }
+}
+
+fn is_harness_command(command: &str, argument: &str) -> bool {
+    let Some(program) = command.trim().strip_suffix(&format!(" hook {argument}")) else {
+        return false;
+    };
+    let quoted = program.strip_prefix('"').and_then(|s| s.strip_suffix('"'));
+    let expanded = expand_home_vars(quoted.unwrap_or(program));
+    let path = Path::new(&expanded);
+    path.is_absolute()
+        && path.file_name().is_some_and(|name| name == "codex-harness")
+        && (quoted.is_some() || !expanded.contains(char::is_whitespace))
 }
 
 fn verify_command_executable(command_str: &str) -> Result<PathBuf, String> {
@@ -416,12 +452,27 @@ pub(crate) fn is_executable(path: &Path) -> bool {
 pub(crate) fn find_executable_in_path(name: &str) -> Option<PathBuf> {
     let path_var = env::var_os("PATH")?;
     for dir in env::split_paths(&path_var) {
+        if !dir.is_absolute() {
+            continue;
+        }
         let candidate = dir.join(name);
         if is_executable(&candidate) {
             return Some(candidate);
         }
     }
     None
+}
+
+/// Never run a PATH program supplied by the checkout while inspecting that checkout.
+pub(crate) fn external_executable(name: &str, cwd: &Path) -> Option<PathBuf> {
+    let cwd = cwd.canonicalize().ok()?;
+    let root = cwd
+        .ancestors()
+        .find(|dir| dir.join(".git").symlink_metadata().is_ok())
+        .unwrap_or(&cwd);
+    let program = find_executable_in_path(name)?;
+    let actual = program.canonicalize().ok()?;
+    (!actual.starts_with(root) && !program.starts_with(root)).then_some(program)
 }
 
 fn check_agents_dir(codex_home: &Path) -> Vec<ValidationCheck> {
@@ -696,7 +747,10 @@ fn unquote_yaml_scalar(s: &str) -> String {
 }
 
 fn check_codex_cli_schema(codex_home: &Path, strict: bool) -> Option<ValidationCheck> {
-    let Some(codex_bin) = find_executable_in_path("codex") else {
+    let Some(codex_bin) = env::current_dir()
+        .ok()
+        .and_then(|cwd| external_executable("codex", &cwd))
+    else {
         return strict.then(|| ValidationCheck {
             name: "codex-cli-schema".to_string(),
             passed: false,
@@ -717,75 +771,45 @@ fn check_codex_cli_schema(codex_home: &Path, strict: bool) -> Option<ValidationC
         });
     }
 
-    // `codex doctor --json` evaluates config.toml, hooks, and skills against the installed CLI schema offline.
-    let out = Command::new(&codex_bin)
-        .env("CODEX_HOME", codex_home)
-        .args(["--strict-config", "doctor", "--json"])
-        .output();
-
-    match out {
-        Ok(output) => {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            if let Ok(json_val) = serde_json::from_str::<Value>(&stdout) {
-                if let Some(cfg_load) = json_val.pointer("/checks/config.load") {
-                    let parse_ok = cfg_load
-                        .pointer("/details/config.toml parse")
-                        .and_then(|v| v.as_str())
-                        == Some("ok");
-                    let warning = cfg_load
-                        .pointer("/details/startup warning")
-                        .and_then(|v| v.as_str());
-                    let hook_warns = cfg_load
-                        .pointer("/details/startup warning hooks")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("0");
-                    let skill_warns = cfg_load
-                        .pointer("/details/startup warning skills")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("0");
-
-                    if parse_ok && warning.is_none() && hook_warns == "0" && skill_warns == "0" {
-                        return Some(ValidationCheck {
-                            name: "codex-cli-schema".to_string(),
-                            passed: true,
-                            advisory: false,
-                            detail: "codex --strict-config doctor passed with 0 startup warnings"
-                                .to_string(),
-                        });
-                    }
-                    return Some(ValidationCheck {
-                        name: "codex-cli-schema".to_string(),
-                        passed: false,
-                        advisory: false,
-                        detail: format!(
-                            "codex schema/startup warnings detected: {}",
-                            warning.unwrap_or("hooks or skills warning")
-                        ),
-                    });
-                }
-            }
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            Some(ValidationCheck {
-                name: "codex-cli-schema".to_string(),
-                passed: output.status.success(),
-                advisory: false,
-                detail: if stderr.trim().is_empty() {
-                    format!(
-                        "codex doctor exited with {}",
-                        output.status.code().unwrap_or(1)
-                    )
-                } else {
-                    stderr.trim().to_string()
-                },
-            })
+    // The CLI can report an unrelated failure, for example a logged-out test home.
+    // Only accept a complete, explicit config.load verdict. Never echo its diagnostics.
+    let report = crate::hooks::verify::capture_output(
+        Command::new(&codex_bin)
+            .envs([("CODEX_HOME", codex_home)])
+            .args(["--strict-config", "doctor", "--json"]),
+        std::time::Duration::from_secs(20),
+        2 * 1024 * 1024,
+    );
+    let passed = report.is_some_and(|(status, bytes)| {
+        let Ok(json) = serde_json::from_slice::<Value>(&bytes) else {
+            return false;
+        };
+        let Some(cfg) = json.pointer("/checks/config.load") else {
+            return false;
+        };
+        (status.success() || (status.code() == Some(1) && json["overallStatus"] == "fail"))
+            && cfg["status"] == "ok"
+            && cfg["details"]["config.toml parse"] == "ok"
+            && cfg["details"].get("startup warning").is_none()
+            && ["startup warning hooks", "startup warning skills"]
+                .iter()
+                .all(|key| {
+                    cfg["details"]
+                        .get(key)
+                        .is_none_or(|value| value == "0" || value == 0)
+                })
+    });
+    Some(ValidationCheck {
+        name: "codex-cli-schema".to_string(),
+        passed,
+        advisory: false,
+        detail: if passed {
+            "codex --strict-config doctor confirmed config.load with 0 startup warnings"
+        } else {
+            "cannot confirm config.load from codex --strict-config doctor (20s limit)"
         }
-        Err(e) => Some(ValidationCheck {
-            name: "codex-cli-schema".to_string(),
-            passed: false,
-            advisory: false,
-            detail: format!("failed to invoke codex: {e}"),
-        }),
-    }
+        .to_string(),
+    })
 }
 
 pub fn cmd_validate(codex_home: &Path, strict: bool) -> i32 {

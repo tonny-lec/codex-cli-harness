@@ -982,6 +982,110 @@ os.execv(SOL_BINARY, [SOL_BINARY, *sys.argv[1:]])
         approval = self.consent(preview, **({"independent": "pair-approval"} if parallel else {}))
         return cmd, approval
 
+    def test_runtime_storage_and_sandbox_diagnostics(self):
+        env = dict(self.env, TMPDIR=str(self.repo))
+        report = self.call("doctor", "--bin", SOL, env=env)
+        probe = report["runtime"]
+        self.assertEqual(probe["scratch_source"], "fallback")
+        self.assertEqual(probe["sandbox"], "untested")
+        self.assertFalse(self.state.exists())
+        self.assertFalse((self.tools / "calls").exists())
+        if "runtime_probe" not in report["capabilities"]["features"]:
+            self.assertEqual(probe["sol_probe"], "unsupported")
+            self.assertEqual((probe["storage"], probe["locks"]), ("untested", "untested"))
+            refused = self.call("doctor", "--bin", SOL, "--sandbox", env=env, expect=1)
+            self.assertEqual(refused["error"]["code"], "probe_unsupported")
+            self.start()
+            saved = self.state.rename(self.state.with_name("saved"))
+            self.assertEqual(self.call("list", expect=1)["error"]["code"], "state_changed")
+            self.assertFalse(self.state.exists())
+            saved.rename(self.state)
+            self.assertEqual(self.call("list")["data"]["total"], 1)
+            self.assertEqual(fingerprint(self.repo), self.original)
+            return
+        self.assertEqual(probe["sol_probe"], "ok")
+        self.assertEqual((probe["storage"], probe["locks"]), ("ok", "ok"))
+        self.tool("codex", """#!/bin/sh
+test "$*" = 'sandbox -P :workspace -- /usr/bin/true' || exit 90
+exit 0
+""")
+        self.assertEqual(self.call("doctor", "--bin", SOL, "--sandbox", env=env)["runtime"]["sandbox"], "ok")
+        self.tool("codex", "#!/bin/sh\nexit 71\n")
+        self.assertEqual(self.call("doctor", "--bin", SOL, "--sandbox")["runtime"]["sandbox"], "unavailable")
+        self.start()
+        folder, = (path for path in self.state.iterdir() if path.is_dir())
+        folder.rename(self.state / "saved")
+        self.assertEqual(self.call("list", expect=1)["error"]["code"], "storage_error")
+        self.assertFalse(folder.exists())
+        (self.state / "saved").rename(folder)
+        self.assertEqual(self.call("list")["data"]["total"], 1)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_locked_case_is_visible_to_doctor(self):
+        import sqlite3
+        self.start()
+        db, = self.state.glob("*/*/case.sqlite3")
+        before = db.read_bytes()
+        with sqlite3.connect(db) as connection:
+            connection.execute("BEGIN EXCLUSIVE")
+            self.assertEqual(self.call("doctor", expect=1)["error"]["code"], "storage_error")
+        connection.close()
+        self.assertEqual(self.call("doctor")["runtime"]["cases_checked"], 1)
+        self.assertEqual(db.read_bytes(), before)
+        self.assertFalse((self.tools / "calls").exists())
+
+    def test_explicit_outer_verification_is_bound_to_the_checkout_and_approval(self):
+        outer = self.repo.parent / "outer"
+        outer.mkdir()
+        self.repo = self.repo.rename(outer / "dev")
+        (self.repo / ".codex").rename(outer / ".codex")
+        self.git("init", "-q", "-b", "codex/demo")
+        profile = outer / ".codex-harness-profile"
+        options = ["--harness-root", str(outer)]
+        profile.write_text("profile=standard\nproject_rel=other\n")
+        denied = self.call("enable", "--bin", SOL, *options, expect=4)
+        self.assertEqual(denied["error"]["code"], "invalid_harness_root")
+        profile.write_text("profile=standard\nproject_rel=dev\n")
+        verify = outer / ".codex/verify.sh"
+        verify.write_text('#!/bin/sh\ntest "$1" = --full && cd dev && python3 -B check.py zero\n')
+        self.start(*options)
+        self.assertEqual(self.call("doctor")["runtime"]["full_check"], "outer")
+        self.plan()
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.effect("review", "--run", self.rid)
+        args = self.apply_args()
+        preview = self.call(*args, expect=3)
+        self.assertIn("harness_sha256", preview["approval"]["target"])
+        profile.write_text("profile=standard\nproject_rel=dev\n# updated\n")
+        self.call(*args, "--approval", "-", body=self.consent(preview), expect=4)
+        self.assertEqual((self.repo / "amount.py").read_text(), SOURCE)
+        current = self.call(*args, expect=3)
+        result = self.call(*args, "--approval", "-", body=self.consent(current))
+        self.assertEqual(result["project"]["status"], "passed")
+        self.assertFalse((self.repo / ".codex").exists())
+        self.assertFalse((self.repo / ".codex-harness-profile").exists())
+
+    def test_serial_across_two_codex_homes(self):
+        self.call("enable", "--bin", SOL)
+        cmd, authorization = self.study("first")
+        second, consent = self.study("second")
+        other = self.home / "another"
+        other.mkdir()
+        shutil.copyfile(self.policy, other / self.policy.name)
+        env = dict(self.env, CODEX_HOME=str(other))
+        self.call("enable", "--bin", SOL, env=env)
+        self.gate()
+        process = self.launch(cmd, authorization)
+        try:
+            busy = self.call(*second, "--approval", "-", body=consent, env=env, expect=4)
+            self.assertEqual(busy["error"]["code"], "jobs_busy")
+            self.assertEqual(self.call("list", env=env)["data"]["total"], 2)
+        finally:
+            os.write(self.release, b"1")
+            process.communicate(timeout=15)
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+
     def test_serial_default_and_concurrent_change(self):
         self.call("enable", "--bin", SOL)
         cmd, authorization = self.study("first")

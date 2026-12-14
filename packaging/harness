@@ -2,6 +2,9 @@
 # Installed as bin/harness. All executable code comes from this plugin revision.
 set -eu
 umask 077
+# Resolve only the launcher's own POSIX utilities from system directories.
+caller_path="${PATH-}"
+PATH=/usr/bin:/bin
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 case "$(/usr/bin/uname -s)/$(/usr/bin/uname -m)" in
   Darwin/arm64) target=darwin-arm64 ;;
@@ -16,7 +19,7 @@ if [ ! -x "$binary" ]; then
   exit 2
 fi
 if [ "$#" -eq 1 ] && [ "$1" = suggest ]; then
-  exec "$binary" suggest
+  PATH="$caller_path" exec "$binary" suggest
 fi
 
 # Keep plugin data separate from the full configuration and survive plugin upgrades.
@@ -29,12 +32,20 @@ for item in "$data" "$policy" "$data/state" "$data/telemetry"; do
     exit 2
   fi
 done
+if [ "${1-}" = doctor ]; then
+  PATH="$caller_path" exec "$binary" --codex-home "$data" "$@"
+fi
 mkdir -p "$data"
 if [ -e "$policy" ] && [ ! -f "$policy" ]; then
   echo "ポリシーの保存先が通常のファイルではありません。" >&2
   exit 2
 fi
 if [ ! -f "$policy" ]; then
+  # Never restore defaults over a lost policy from an existing installation.
+  if { [ -e "$data/state" ] || [ -e "$data/telemetry" ] || [ -e "$data/sol-bridge" ]; } && [ ! -f "$policy" ]; then
+    echo "既存のポリシーを確認できません。保存先と退避した設定を確認してください。" >&2
+    exit 2
+  fi
   # Concurrent hooks may race on the first call. Publish only a complete file.
   temp="$(mktemp "$data/.policy.XXXXXXXX")"
   trap 'unlink "$temp"' EXIT
@@ -47,4 +58,4 @@ if [ ! -f "$policy" ]; then
   unlink "$temp"
   trap - EXIT
 fi
-exec "$binary" --codex-home "$data" "$@"
+PATH="$caller_path" exec "$binary" --codex-home "$data" "$@"

@@ -4,7 +4,6 @@ use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 
 const MARKER: &str = ".codex-harness-profile";
 
@@ -51,7 +50,10 @@ impl Target {
                 legacy: false,
             }));
         }
-        if cwd.join(".git").exists() {
+        if cwd
+            .ancestors()
+            .any(|dir| dir.join(".git").symlink_metadata().is_ok())
+        {
             return Err("GIT_STATUS_FAILED");
         }
         let mut repos = Vec::new();
@@ -187,10 +189,10 @@ impl RepoStatus {
     pub(super) fn read(repo: &Path) -> Option<Self> {
         // v2 includes the base revision and staged blob IDs. NUL delimiters
         // keep whitespace, quotes and literal arrows in filenames intact.
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(repo)
-            .args([
+        let raw = super::verify::capture(
+            super::git_command(repo)?.args([
+                "-c",
+                "core.fsmonitor=false",
                 "status",
                 "--porcelain=v2",
                 "--branch",
@@ -201,17 +203,12 @@ impl RepoStatus {
                 ".",
                 ":!*__pycache__*",
                 ":!*.pyc",
-            ])
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
+            ]),
+            std::time::Duration::from_secs(5),
+            16 * 1024 * 1024,
+        )?;
         let (mut head, mut entries) = (None, Vec::new());
-        for record in std::str::from_utf8(&out.stdout)
-            .ok()?
-            .split_terminator('\0')
-        {
+        for record in std::str::from_utf8(&raw).ok()?.split_terminator('\0') {
             if let Some(oid) = record.strip_prefix("# branch.oid ") {
                 head = Some(oid.to_string());
             } else if let Some(file) = record.strip_prefix("? ") {
@@ -230,7 +227,7 @@ impl RepoStatus {
             repo: repo.to_path_buf(),
             entries,
             head: head?,
-            raw: out.stdout,
+            raw,
         })
     }
 }

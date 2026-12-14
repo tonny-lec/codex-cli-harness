@@ -3,17 +3,18 @@ import json
 import os
 from pathlib import Path
 import select
-import shutil
 import signal
+import shutil
 import sys
 import time
 
 HERE = Path(__file__).resolve()
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE.parent))
-from protocol import (Client, COMMANDS, EFFECTS, MODEL, Stop, count, decode, digest, ident, is_hash, regular,
-                      require, sha, timing, worker)
-from budget import admit, lease, limits
+from protocol import (COMMANDS, EFFECTS, MODEL, Stop, count, decode, digest, ident, is_hash, outside_project,
+                      regular, require, timing, worker)
+from budget import admit, lease
+from startup import configured, setup
 from monitor import Monitor, prepare_recovery, proposal, stopped_progress
 
 READS = {"show", "history", "checks", "artifacts", "status", "draft"}
@@ -24,16 +25,16 @@ OPTIONS = {
     "show": "item history", "history": "offset limit", "checks": "run plan check", "artifacts": "run",
     "draft": "", "plan": "task", "status": "request-id run", "capabilities": "",
     "study": "question independent", "compare": "question", "review": "run", "run": "plan attempts", "verify": "run plan",
-    "enable": "bin timeout jobs budget study-limit compare-limit run-limit verify-limit review-limit",
-    "doctor": "bin", "disable": "", "apply": "plan run approval",
+    "enable": "bin harness-root timeout jobs budget study-limit compare-limit run-limit verify-limit review-limit",
+    "doctor": "bin sandbox harness-root", "disable": "", "apply": "plan run approval",
     "dashboard": "json work compact summary step since", "resume": "json work", "reflect": "days",
     "track": "revision", "works": "offset limit",
 }
 NO_CASE = {"enable", "doctor", "disable", "list", "capabilities", "create", "reflect", "works"}
-FLAGS = {"history", "detail", "json", "work", "compact", "summary"}
+FLAGS = {"history", "detail", "json", "work", "compact", "summary", "sandbox"}
 HELP = """Sol 連携   選択したプロジェクトのルートで実行
-  doctor [--bin /path/to/sol]    互換性と対象を確認
-  enable [--bin /path/to/sol] [--timeout 秒] [--jobs 1|2] [--budget 12]
+  doctor [--bin /path/to/sol] [--harness-root /path/to/outer] [--sandbox]  互換性・保存先・検査環境を確認
+  enable [--bin /path/to/sol] [--harness-root /path/to/outer] [--timeout 秒] [--jobs 1|2] [--budget 12]
          [--study-limit 4] [--compare-limit 2] [--run-limit 4] [--verify-limit 4] [--review-limit 3]
   disable                        設定を解除。案件と記録は保持
   reflect [--days 30]            この場所の案件と導入先全体のフックを集計
@@ -250,6 +251,9 @@ def effect(client, path, action, case, opts):
     prior_refs = prepare_recovery(preview, history, action, opts)
     if "approval" not in opts:
         return preview
+    require(shutil.which("codex", path=client.env["PATH"]), "codex_unavailable")
+    if action in ("run", "review") or opts.get("run"):
+        require(shutil.which("git", path=client.env["PATH"]), "git_unavailable")
     human = consent(client, approval, independent=independent, monitor=preview.get("monitor"),
                     recovery=preview.get("recovery"), prior_refs=prior_refs)
     files = scope["data"]["files"] if independent else None
@@ -317,64 +321,9 @@ def location(root):
     if (HERE.parents[4] / ".codex-plugin/plugin.json").is_file():
         home /= "harness-plugin"
     directory = home / "sol-bridge"
-    require(not directory.is_symlink() and not directory.resolve().is_relative_to(root), "unsafe_home")
+    require(not directory.is_symlink() and outside_project(directory.resolve(), root), "unsafe_home")
     st = root.stat()
     return directory.resolve() / f"{st.st_dev}-{st.st_ino}.json"
-
-
-def setup(action, opts, root, path):
-    enabled = path.exists()
-    require(not path.is_symlink(), "unsafe_config")
-    if action == "disable":
-        if enabled:
-            require(path.is_file(), "unsafe_config")
-            with lease(path, action):
-                path.unlink()
-        return {"enabled": False}
-    if action == "doctor" and enabled and "bin" in opts:
-        candidate = Path(opts["bin"])
-        require(candidate.is_absolute(), "sol_unavailable")
-        enabled = str(candidate.resolve()) == decode(regular(path, 8192))["binary"]
-    if action == "doctor" and enabled:
-        client = configured(root, path)
-    else:
-        binary = opts.get("bin") or shutil.which("sol")
-        require(binary and Path(binary).is_absolute(), "sol_unavailable")
-        state = Path(os.getenv("SOL_STATE_DIR") or
-                     Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "sol-dev-harness")
-        timeout = int(opts.get("timeout", "900"))
-        require(state.is_absolute() and 1 <= timeout <= 3600, "invalid_config", 2)
-        client = Client(Path(binary).resolve(), root, state.resolve(), timeout=timeout)
-        client.limits = limits({k.removesuffix("-limit"): int(v) for k, v in opts.items()
-                                if k not in ("bin", "timeout")})
-    identity = client.call("list", None, "--limit", "1")["project_id"]
-    config = dict(version=1, binary=str(client.binary), state=str(client.state), project_id=identity,
-                  timeout=client.timeout, limits=client.limits)
-    if action == "enable":
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if enabled:
-            previous = decode(regular(path, 8192))
-            previous.setdefault("limits", limits({}))
-            require(config == previous, "already_configured")
-        else:
-            with path.open("x", encoding="utf-8") as f:
-                json.dump(config, f)
-        enabled = True
-    return {"enabled": enabled, "project_id": identity, "schema_version": 1,
-            "capabilities": client.caps, "timeout": client.timeout, "limits": client.limits}
-
-
-def configured(root, path, *, read_only=False):
-    require(path.is_file() and not path.is_symlink(), "not_enabled")
-    raw = regular(path, 8192)
-    config = decode(raw)
-    require(config["version"] == 1 and is_hash(config["project_id"]) and count(config["timeout"])
-            and 1 <= config["timeout"] <= 3600, "invalid_config")
-    client = Client(config["binary"], root, Path(config["state"]), config["project_id"], config["timeout"],
-                    read_only=read_only)
-    client.registration = sha(raw)
-    client.limits = limits(config.get("limits", {}))
-    return client
 
 
 def attach_run_diagnosis(client, path, case, opts, failure):
@@ -440,6 +389,7 @@ def dispatch(argv):
             return compact(view, opts.get("json"))
         return view if opts.get("json") else render(view)
     if action == "apply":
+        require(shutil.which("git", path=client.env["PATH"]), "git_unavailable")
         from acceptance import apply
         with lease(path, action, client):
             return apply(client, path, case, opts, consent)
@@ -500,10 +450,33 @@ def main():
         result, code = exc.output, exc.status
     except KeyboardInterrupt:
         result, code = Stop("interrupted", 130).output, 130
-    except (OSError, KeyError, ValueError, TypeError, IndexError, AttributeError, RecursionError):
+    except (OSError, KeyError, ValueError, TypeError, IndexError, AttributeError, RuntimeError):
         result, code = Stop("environment_or_protocol").output, 1
+    hint = None
+    if code and "next" not in result:
+        hint = {
+            "unsafe_config": "登録先と登録ファイルの所有者、リンクの有無、本人だけが使える権限を確認してください",
+            "environment": "入力の読み取り権限、接続と実行環境を確認してから状態を再照会してください",
+            "storage_error": "案件保存先の接続、権限と使用中の案件を確認してから再照会してください",
+            "state_changed": "登録した保存先の接続と SOL_STATE_DIR を確認してください。移行時は履歴を確認してから再登録します",
+            "home_changed": "登録時の HOME と CODEX_HOME を確認してください",
+            "scratch_changed": "登録時の SOL_TMPDIR と専用領域の接続を確認してください",
+            "invalid_harness_root": "外側の実体パス、プロファイルと開発対象の Git ルートを確認してください",
+            "probe_unsupported": "この Sol は追加診断に未対応です。サンドボックスは未確認です",
+            "locking_unavailable": "共有・同期先の排他機能を確認してください。競合する操作は保留します",
+            "guard_changed": "登録時の CODEX_HARNESS_BIN と導入先を確認してください",
+            "registration_read_only": "登録先の権限を確認してください。list と status は読み取りだけで使えます",
+            "python_unavailable": "プロジェクト外の Python 3.10 以降を PATH に設定してください",
+            "harness_unavailable": "実行可能な codex-harness を CODEX_HARNESS_BIN の絶対パスで指定してください",
+            "git_unavailable": "Git の実行権限と登録時の PATH を確認してください",
+            "codex_unavailable": "Codex CLI の実行権限と登録時の PATH を確認してください",
+            "jobs_busy": "別の処理の状態を確認してください。実行要求は再送しません",
+        }.get((result.get("error") or {}).get("code"))
+        if hint:
+            result["next"] = hint
     if code and sys.argv[1:2] in (["dashboard"], ["resume"]):
-        result = dict(status="unknown", error=result["error"], next="照会に失敗しました。対象と終了理由を確認してください",
+        # Only forward local guidance, never arbitrary text from a child response.
+        result = dict(status="unknown", error=result["error"], next=hint or "照会に失敗しました。対象と終了理由を確認してください",
                       **({"diagnostic": result["diagnostic"]} if "diagnostic" in result else {}))
     print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
     return code

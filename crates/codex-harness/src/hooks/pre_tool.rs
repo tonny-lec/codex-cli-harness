@@ -251,7 +251,11 @@ fn inspect_command(cmd: &str, cwd: &Path, policy: &Policy) -> Option<(&'static s
         }
 
         if head_name == "git" {
-            if let Some(hit) = inspect_git_command(&cmd_slice[1..], cwd, policy) {
+            let redirected = tokens[..idx]
+                .iter()
+                .filter_map(|s| s.split_once('='))
+                .any(|(k, _)| k == "PATH" || super::GIT_CONTEXT.contains(&k));
+            if let Some(hit) = inspect_git_command(&cmd_slice[1..], cwd, policy, redirected) {
                 return Some(hit);
             }
         }
@@ -264,6 +268,7 @@ fn inspect_git_command(
     args: &[String],
     base_cwd: &Path,
     policy: &Policy,
+    mut redirected: bool,
 ) -> Option<(&'static str, String)> {
     let mut effective_cwd = base_cwd.to_path_buf();
     let mut i = 0;
@@ -272,6 +277,10 @@ fn inspect_git_command(
 
     while i < args.len() {
         let arg = args[i].as_str();
+        redirected |= matches!(
+            arg.split('=').next(),
+            Some("--git-dir" | "--work-tree" | "--namespace" | "--bare")
+        );
         if arg == "-C" {
             if let Some(dir) = args.get(i + 1) {
                 effective_cwd.push(dir);
@@ -354,18 +363,25 @@ fn inspect_git_command(
     }
 
     if policy.git_guard.forbid_commit_on_protected_branch && subcmd == "commit" {
-        let git_ctx = GitContext::for_tool(&effective_cwd);
+        let redirect = redirected
+            || super::GIT_CONTEXT
+                .iter()
+                .any(|key| std::env::var_os(key).is_some());
+        let Some(branch) = super::local_branch(&effective_cwd).filter(|_| !redirect) else {
+            return Some(("GIT_CONTEXT_UNKNOWN",
+                "codex-harness [PreToolUse] blocked: cannot confirm the target branch. Check Git, the working directory, and the selected local branch.".to_string()));
+        };
         if policy
             .git_guard
             .protected_branches
             .iter()
-            .any(|b| b == &git_ctx.branch)
+            .any(|b| b == &branch)
         {
             return Some((
                 "PROTECTED_BRANCH_COMMIT",
                 format!(
                     "codex-harness [PreToolUse] blocked: direct `git commit` on protected branch '{}' is forbidden by [git_guard]. Create a feature branch or worktree first (`git checkout -b feat/...`).",
-                    git_ctx.branch
+                    branch
                 ),
             ));
         }

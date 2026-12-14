@@ -1,9 +1,14 @@
+use crate::hooks::verify::capture;
 use crate::notify;
-use crate::validate::{find_executable_in_path, is_executable};
+use crate::policy::Policy;
+use crate::validate::{
+    check_hooks_json, external_executable, find_executable_in_path, is_executable,
+};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -23,27 +28,64 @@ pub struct DoctorReport {
 }
 
 pub fn run_doctor(codex_home: &Path, notify_test: bool) -> DoctorReport {
+    let launcher = codex_home.ends_with("harness-plugin");
+    let home = if launcher {
+        codex_home.parent().unwrap_or(codex_home)
+    } else {
+        codex_home
+    };
+    let enabled = fs::read_to_string(home.join("config.toml"))
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .is_some_and(|cfg| {
+            ["harness@codex-cli-harness", "harness@harness-local"]
+                .iter()
+                .any(|name| {
+                    cfg.get("plugins")
+                        .and_then(|plugins| plugins.get(*name))
+                        .and_then(|plugin| plugin.get("enabled"))
+                        .and_then(|v| v.as_bool())
+                        == Some(true)
+                })
+        });
+    let plugin = launcher || enabled;
+    let data = if plugin {
+        home.join("harness-plugin")
+    } else {
+        home.to_path_buf()
+    };
+    let policy = data.join("harness-policy.toml");
+    let policy_ok = !data.is_symlink()
+        && (!plugin || !policy.is_symlink())
+        && policy.is_file()
+        && Policy::load(&data).is_ok();
     let mut checks = vec![
-        // 1. codex --version
-        check_codex_version(),
-        // 2. Symlink health inside codex_home & config.toml must not be a symlink
-        check_symlink_health(codex_home),
-        check_config_not_symlink(codex_home),
-        // 3. ~/.local/bin/codex-harness executable
-        check_harness_binary(),
-        // 4. Required CLIs: git, jq, rg (including Codex bundled rg)
-        check_required_cli("git"),
-        check_required_cli("jq"),
-        check_rg_cli(codex_home),
-        // 5. Advisory CLIs: fd, gh
+        check_version("codex", "codex-cli"),
+        check_version("git", "cli:git"),
+        check_symlink_health(home),
+        check_config_not_symlink(home),
+        check_installation(home, plugin, enabled),
+        DoctorCheck {
+            name: "harness-policy.toml".into(),
+            passed: policy_ok,
+            advisory: false,
+            detail: if policy_ok {
+                "policy loaded"
+            } else {
+                "verify the policy in the active installation"
+            }
+            .into(),
+        },
+        check_runtime_directory(&data, "state", plugin),
+        check_runtime_directory(&data, "telemetry", plugin),
+        check_advisory_cli("jq"),
+        check_rg_cli(home),
         check_advisory_cli("fd"),
         check_advisory_cli("gh"),
-        // 6. state/ and telemetry/ directory permissions
-        check_private_dir(codex_home, "state"),
-        check_private_dir(codex_home, "telemetry"),
+        check_advisory_cli("python3"),
     ];
 
-    // 7. Optional live OS notification test
+    // Optional live OS notification test
     if notify_test {
         let sent = notify::send_notification(
             "codex-harness doctor",
@@ -65,32 +107,26 @@ pub fn run_doctor(codex_home: &Path, notify_test: bool) -> DoctorReport {
     DoctorReport { ok, checks }
 }
 
-fn check_codex_version() -> DoctorCheck {
-    match Command::new("codex").arg("--version").output() {
-        Ok(out) if out.status.success() => {
-            let ver = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            DoctorCheck {
-                name: "codex-cli".to_string(),
-                passed: true,
-                advisory: false,
-                detail: ver,
-            }
-        }
-        Ok(out) => DoctorCheck {
-            name: "codex-cli".to_string(),
-            passed: false,
-            advisory: false,
-            detail: format!(
-                "`codex --version` exited with {}: {}",
-                out.status.code().unwrap_or(1),
-                String::from_utf8_lossy(&out.stderr).trim()
-            ),
-        },
-        Err(e) => DoctorCheck {
-            name: "codex-cli".to_string(),
-            passed: false,
-            advisory: false,
-            detail: format!("`codex` not executable: {e}"),
+fn check_version(program: &str, name: &str) -> DoctorCheck {
+    let output = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| external_executable(program, &cwd))
+        .and_then(|path| {
+            capture(
+                Command::new(path).arg("--version"),
+                Duration::from_secs(4),
+                4096,
+            )
+        });
+    let passed = output.is_some_and(|bytes| !bytes.is_empty());
+    DoctorCheck {
+        name: name.into(),
+        passed,
+        advisory: false,
+        detail: if passed {
+            format!("{program} --version succeeded")
+        } else {
+            format!("check {program} on PATH and execution permissions (4s limit)")
         },
     }
 }
@@ -216,54 +252,38 @@ fn check_config_not_symlink(codex_home: &Path) -> DoctorCheck {
     }
 }
 
-fn check_harness_binary() -> DoctorCheck {
-    let Some(home) = dirs::home_dir() else {
-        return DoctorCheck {
-            name: "codex-harness-bin".to_string(),
-            passed: false,
-            advisory: false,
-            detail: "cannot resolve home directory".to_string(),
-        };
+fn check_installation(home: &Path, plugin: bool, enabled: bool) -> DoctorCheck {
+    let (passed, detail) = if plugin {
+        let legacy = fs::read_to_string(home.join("hooks.json"))
+            .is_ok_and(|text| text.contains("codex-harness") && text.contains(" hook "));
+        (
+            enabled && !legacy,
+            if legacy {
+                "plugin and global hooks overlap; check /hooks"
+            } else if enabled {
+                "plugin configured; confirm installation with status and trust in /hooks"
+            } else {
+                "plugin registration not enabled; check /plugins"
+            },
+        )
+    } else {
+        let complete = check_hooks_json(home, true)
+            .iter()
+            .all(|check| check.passed);
+        (
+            complete,
+            if complete {
+                "global hooks and their executables found"
+            } else {
+                "check hooks.json and the configured executables with validate"
+            },
+        )
     };
-    let bin_path = home.join(".local/bin/codex-harness");
-    if !bin_path.exists() {
-        return DoctorCheck {
-            name: "codex-harness-bin".to_string(),
-            passed: false,
-            advisory: false,
-            detail: format!("missing binary at {}", bin_path.display()),
-        };
-    }
-    if !is_executable(&bin_path) {
-        return DoctorCheck {
-            name: "codex-harness-bin".to_string(),
-            passed: false,
-            advisory: false,
-            detail: format!("{} is not executable", bin_path.display()),
-        };
-    }
     DoctorCheck {
-        name: "codex-harness-bin".to_string(),
-        passed: true,
+        name: "codex-harness-bin".into(),
+        passed,
         advisory: false,
-        detail: format!("executable at {}", bin_path.display()),
-    }
-}
-
-fn check_required_cli(name: &str) -> DoctorCheck {
-    match find_executable_in_path(name) {
-        Some(path) => DoctorCheck {
-            name: format!("cli:{name}"),
-            passed: true,
-            advisory: false,
-            detail: path.display().to_string(),
-        },
-        None => DoctorCheck {
-            name: format!("cli:{name}"),
-            passed: false,
-            advisory: false,
-            detail: format!("required CLI '{name}' not found in PATH"),
-        },
+        detail: detail.into(),
     }
 }
 
@@ -272,7 +292,7 @@ fn check_rg_cli(codex_home: &Path) -> DoctorCheck {
         return DoctorCheck {
             name: "cli:rg".to_string(),
             passed: true,
-            advisory: false,
+            advisory: true,
             detail: path.display().to_string(),
         };
     }
@@ -281,7 +301,7 @@ fn check_rg_cli(codex_home: &Path) -> DoctorCheck {
         return DoctorCheck {
             name: "cli:rg".to_string(),
             passed: true,
-            advisory: false,
+            advisory: true,
             detail: format!("bundled at {}", bundled.display()),
         };
     }
@@ -289,8 +309,8 @@ fn check_rg_cli(codex_home: &Path) -> DoctorCheck {
     DoctorCheck {
         name: "cli:rg".to_string(),
         passed: false,
-        advisory: false,
-        detail: "required CLI 'rg' not found in PATH or Codex bundled package".to_string(),
+        advisory: true,
+        detail: "optional CLI 'rg' not found in PATH or Codex bundled package".to_string(),
     }
 }
 
@@ -331,9 +351,47 @@ fn check_advisory_cli(name: &str) -> DoctorCheck {
     }
 }
 
+#[cfg(unix)]
+fn probe_directory(dir: &Path) -> bool {
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = dir.join(format!(
+        ".doctor-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_micros()
+    ));
+    let Ok(file) = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&path)
+    else {
+        return false;
+    };
+    drop(file);
+    fs::remove_file(path).is_ok()
+}
+
+fn check_runtime_directory(home: &Path, subdir: &str, plugin: bool) -> DoctorCheck {
+    if plugin
+        && home
+            .join(subdir)
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        // The plugin creates state on SessionStart and telemetry on its first recorded event.
+        let mut check = check_private_dir(home, "");
+        check.name = format!("dir:{subdir}");
+        if check.passed {
+            check.detail = "private parent writable; created on first use".into();
+        }
+        return check;
+    }
+    check_private_dir(home, subdir)
+}
+
 fn check_private_dir(codex_home: &Path, subdir: &str) -> DoctorCheck {
     let dir = codex_home.join(subdir);
-    if !dir.is_dir() {
+    if !dir.is_dir() || dir.is_symlink() || codex_home.is_symlink() {
         return DoctorCheck {
             name: format!("dir:{subdir}"),
             passed: false,
@@ -347,13 +405,13 @@ fn check_private_dir(codex_home: &Path, subdir: &str) -> DoctorCheck {
         match fs::metadata(&dir) {
             Ok(meta) => {
                 let mode = meta.permissions().mode() & 0o777;
-                if (mode & 0o077) != 0 {
+                if mode != 0o700 || !probe_directory(&dir) {
                     return DoctorCheck {
                         name: format!("dir:{subdir}"),
                         passed: false,
                         advisory: false,
                         detail: format!(
-                            "{} has overly permissive mode {:03o} (expected 700)",
+                            "{} cannot create private files or has mode {:03o} (expected 700)",
                             dir.display(),
                             mode
                         ),

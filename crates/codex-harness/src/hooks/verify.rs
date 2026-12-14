@@ -32,8 +32,14 @@ pub(super) fn run_verify_script(
     };
     let started = Instant::now();
     let mut child = match spawn(&mut Command::new(script)).or_else(|err| {
-        if err.kind() == io::ErrorKind::PermissionDenied {
-            spawn(Command::new("bash").arg(script))
+        // Preserve the documented fallback for a plain script without executable bits.
+        // A denied executable (e.g. on a noexec volume) must stay denied.
+        if err.kind() == io::ErrorKind::PermissionDenied
+            && script.is_file()
+            && !script.is_symlink()
+            && !crate::validate::is_executable(script)
+        {
+            spawn(Command::new("/bin/bash").arg(script))
         } else {
             Err(err)
         }
@@ -48,24 +54,10 @@ pub(super) fn run_verify_script(
     };
 
     let mut tails = [Tail::default(), Tail::default()];
-    let status = collect(&mut child, &mut tails, started, timeout);
+    let status = collect(&mut child, &mut tails, started, timeout, 16 * 1024);
     let mut cleanup_warning = "";
-    if status.is_err() {
-        // The leader hasn't been reaped, so its PID cannot be reused for another group.
-        #[cfg(unix)]
-        if !Command::new("/bin/kill")
-            .args(["-KILL", "--", &format!("-{}", child.id())])
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|exit| exit.success())
-        {
-            cleanup_warning = "\nCould not confirm verification process group termination.";
-        }
-        if child.kill().is_ok() || matches!(child.try_wait(), Ok(Some(_))) {
-            let _ = child.wait();
-        } else {
-            cleanup_warning = "\nCould not confirm verification process termination.";
-        }
+    if status.is_err() && !terminate(&mut child) {
+        cleanup_warning = "\nCould not confirm verification process group termination.";
     }
     let passed = status.as_ref().is_ok_and(ExitStatus::success);
     let timed_out = matches!(&status, Err(e) if e.kind() == io::ErrorKind::TimedOut);
@@ -103,6 +95,50 @@ pub(super) fn run_verify_script(
     }
 }
 
+fn terminate(child: &mut Child) -> bool {
+    // The leader hasn't been reaped, so its PID cannot be reused for another group.
+    #[cfg(unix)]
+    let group = Command::new("/bin/kill")
+        .args(["-KILL", "--", &format!("-{}", child.id())])
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|exit| exit.success());
+    #[cfg(not(unix))]
+    let group = true;
+    (child.kill().is_ok() || matches!(child.try_wait(), Ok(Some(_))))
+        && child.wait().is_ok()
+        && group
+}
+
+/// Metadata must be complete. A timeout, truncated stdout or failure gives no evidence.
+pub(crate) fn capture(cmd: &mut Command, timeout: Duration, limit: usize) -> Option<Vec<u8>> {
+    let (status, bytes) = capture_output(cmd, timeout, limit)?;
+    status.success().then_some(bytes)
+}
+
+pub(crate) fn capture_output(
+    cmd: &mut Command,
+    timeout: Duration,
+    limit: usize,
+) -> Option<(ExitStatus, Vec<u8>)> {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(cmd, 0);
+    let started = Instant::now();
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let mut tails = [Tail::default(), Tail::default()];
+    let status = collect(&mut child, &mut tails, started, timeout, limit);
+    if status.is_err() {
+        terminate(&mut child);
+    }
+    let [stdout, _] = tails;
+    (!stdout.truncated).then_some((status.ok()?, stdout.bytes))
+}
+
 type Chunk = io::Result<(usize, Vec<u8>)>;
 
 fn drain(mut pipe: impl Read + Send + 'static, stream: usize, tx: SyncSender<Chunk>) {
@@ -131,6 +167,7 @@ fn collect(
     tails: &mut [Tail; 2],
     started: Instant,
     timeout: Duration,
+    limit: usize,
 ) -> io::Result<ExitStatus> {
     // Bound both pipe queues and retained output. A descendant may keep either pipe open.
     let (tx, rx) = sync_channel(4);
@@ -145,7 +182,7 @@ fn collect(
         match rx.recv_timeout(remaining()?) {
             Ok(chunk) => {
                 let (stream, data) = chunk?;
-                tails[stream].append(&data);
+                tails[stream].append(&data, limit);
             }
             Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => return Err(io::ErrorKind::TimedOut.into()),
@@ -167,9 +204,9 @@ struct Tail {
 }
 
 impl Tail {
-    fn append(&mut self, data: &[u8]) {
+    fn append(&mut self, data: &[u8], limit: usize) {
         self.bytes.extend_from_slice(data);
-        let excess = self.bytes.len().saturating_sub(16 * 1024);
+        let excess = self.bytes.len().saturating_sub(limit);
         if excess > 0 {
             self.bytes.drain(..excess);
             self.truncated = true;
@@ -201,6 +238,31 @@ mod tests {
         // A non-executable script exercises the bash fallback.
         fs::write(&script, body).unwrap();
         run_verify_script(&script, tmp.path(), timeout, &["sample-[0-9]+".into()])
+    }
+
+    #[test]
+    fn metadata_rejects_timeouts_and_truncation() {
+        let limit = Duration::from_secs(2);
+        assert_eq!(
+            capture(Command::new("/bin/sh").args(["-c", "printf ok"]), limit, 2),
+            Some(b"ok".to_vec())
+        );
+        assert_eq!(
+            capture(
+                Command::new("/bin/sh").args(["-c", "printf not-ok"]),
+                limit,
+                2
+            ),
+            None
+        );
+        assert_eq!(
+            capture(
+                Command::new("/bin/sh").args(["-c", "printf partial; exec sleep 5"]),
+                Duration::from_millis(150),
+                32
+            ),
+            None
+        );
     }
 
     #[test]

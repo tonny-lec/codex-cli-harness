@@ -34,18 +34,18 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 
 | 項目 | どう読むか |
 | --- | --- |
-| `session_id` [L701](../../crates/codex-harness/src/hooks/mod.rs#L701) | 会話の識別子。ファイル名では英数字・ハイフン・下線以外を下線に置換し、96 文字まで。空なら `unknown-session`。異なる入力が同じ名前になることもある。 |
+| `session_id` [L731](../../crates/codex-harness/src/hooks/mod.rs#L731) | 会話の識別子。ファイル名では英数字・ハイフン・下線以外を下線に置換し、96 文字まで。空なら `unknown-session`。異なる入力が同じ名前になることもある。 |
 | `started_at` | 状態を作成した UTC の時刻。`SessionStart` を受けると新しく初期化される。 |
 | `last_updated_at` | 初期化や会話回数の追加、停止回数の保存や解除で更新する時刻。 |
 | `repo` ／ `branch` [L538](../../crates/codex-harness/src/hooks/mod.rs#L538) | 作成時に分かったリポジトリ名とブランチ名。Git の外ではフォルダー名等と `unknown` を使う。月別記録の識別値とは異なる。 |
-| `is_worktree` [L585](../../crates/codex-harness/src/hooks/mod.rs#L585) | `.git` がファイルか、個別の Git 管理先が共通の管理先と別かで推定する。 |
+| `is_worktree` [L583](../../crates/codex-harness/src/hooks/mod.rs#L583) | `.git` がファイルか、個別の Git 管理先が共通の管理先と別かで推定する。 |
 | `has_verify_script` | 状態を作った時点で検査ファイルがあったか。Stop は実行時に対象を再取得する。 |
 | `stop_blocks` ／ `prompt_turns` | 停止を差し戻した回数と、続きの質問を判別する回数。いずれも初期値は 0。 |
 | `last_verify_error` | 最後の遮断理由コード。検査の全出力は入れない。リセット時は値なし。 |
 
-読めなければ必要時に初期化します。Unix では保存先を 700、ファイルを 600 にする処理を試み、SessionEnd で削除を試みます。異常終了後に残る可能性があります。
+読めなければ必要時に初期化します。Unix では本人用の保存先（700）で専用の一時ファイル（600）に書き込み、完成後に置き換えます。保存先に書き込めない場合や対象ファイルがリンクの場合は保存を中止します。SessionEnd で削除を試みますが、異常終了後に残る可能性があります。
 
-**原文**　[`mod.rs L621`](../../crates/codex-harness/src/hooks/mod.rs#L621) · [`mod.rs L675`](../../crates/codex-harness/src/hooks/mod.rs#L675) · [`session.rs L116`](../../crates/codex-harness/src/hooks/session.rs#L116)
+**原文**　[`mod.rs L637`](../../crates/codex-harness/src/hooks/mod.rs#L637) · [`mod.rs L694`](../../crates/codex-harness/src/hooks/mod.rs#L694) · [`session.rs L137`](../../crates/codex-harness/src/hooks/session.rs#L137)
 
 <a name="log"></a>
 
@@ -56,7 +56,7 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 | 項目 | どう読むか |
 | --- | --- |
 | `ts` ／ `session_id` | UTC の記録時刻とセッションの識別子。識別子には置換処理を適用するが、個々の会話をひもづけられる場合がある。 |
-| `repo` ／ `branch` [L779](../../crates/codex-harness/src/hooks/mod.rs#L779) | 作業場所の Git ルートとブランチを短い識別値にしたもの。入れ子の検査対象は `verification.target_id` で区別。 |
+| `repo` ／ `branch` [L809](../../crates/codex-harness/src/hooks/mod.rs#L809) | 作業場所の Git ルートとブランチを短い識別値にしたもの。入れ子の検査対象は `verification.target_id` で区別。 |
 | `is_worktree` ／ `event` | 別の作業ツリーと推定したか、何のフックか。例は `PreToolUse` や `Stop`。 |
 | `role` | `standalone`、`sol_parent`、`sol_worker`、`codex_subagent`、旧形式や不明なら `unknown`。作業場所・役割の目印による推定で、権限の判定には使わない。 |
 | `tool` | ツール名。利用しないイベントでは項目そのものを省く。 |
@@ -84,8 +84,8 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 | 認証ヘッダー [L11](../../crates/codex-harness/src/redact.rs#L11) | `Authorization` の Bearer または Basic に続く、空白を含まない値。ヘッダー名と方式は残す。 |
 | URL の引数 [L16](../../crates/codex-harness/src/redact.rs#L16) | `token`、`api_key`、`apikey`、`secret`、`password`、`passwd`、`auth`、`access_token`、`refresh_token`、`client_secret` の値。引数名の大文字・小文字は区別しない。 |
 | 環境変数 [L23](../../crates/codex-harness/src/redact.rs#L23) | 大文字の変数名で `API_KEY`、`SECRET_KEY`、`ACCESS_KEY`、`AUTH_TOKEN`、`GITHUB_TOKEN`、`GH_TOKEN`、`PASSWORD`、`PRIVATE_KEY`、`TOKEN` で終わる代入の値を対象とする。 |
-| 照合値 [L122](../../crates/codex-harness/src/telemetry.rs#L122) | 検査記録では `target_id`、`revision`、`snapshot`、`script_id` に 16 進文字以外を含む値を残さない。結果の分類も確認し直す。 |
-| 保存 [L475](../../crates/codex-harness/src/telemetry.rs#L475) | Unix ではディレクトリを 700、ファイルを 600 にする処理を試みる。月は時刻の先頭から取り、形式が合わなければ現在の UTC の月を使う。 |
+| 照合値 [L117](../../crates/codex-harness/src/telemetry.rs#L117) | 検査記録では `target_id`、`revision`、`snapshot`、`script_id` に 16 進文字以外を含む値を残さない。結果の分類も確認し直す。 |
+| 保存 [L133](../../crates/codex-harness/src/telemetry.rs#L133) | Unix では本人用のディレクトリに月別ファイルを作り、他人のアクセスを制限する。リンクやファイルの取り違えを検出したら追記を中止する。[月](../../crates/codex-harness/src/telemetry.rs#L488)は時刻の先頭から取り、形式が合わなければ現在の UTC の月を使う。 |
 | 残りうるもの | 固有名詞、利用者が入力した説明、未知の形式の秘密などを一律に検出する処理ではない。通知、状態ファイル、検査出力、集計の共有範囲を分けて考える。 |
 
 公開する例は配布設定とテストデータに基づいています。実際の記録を他の人に渡す際は、[情報の取り扱い](../../SECURITY.md) を確認してください。
@@ -116,7 +116,7 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 
 集計単位は各フック呼び出しです。案件数、作業の成功率、手動検査の実施率はこの表からは分かりません。
 
-**原文**　[`telemetry.rs L44`](../../crates/codex-harness/src/telemetry.rs#L44) · [`telemetry.rs L226`](../../crates/codex-harness/src/telemetry.rs#L226) · [`telemetry.rs L400`](../../crates/codex-harness/src/telemetry.rs#L400)
+**原文**　[`telemetry.rs L44`](../../crates/codex-harness/src/telemetry.rs#L44) · [`telemetry.rs L239`](../../crates/codex-harness/src/telemetry.rs#L239) · [`telemetry.rs L413`](../../crates/codex-harness/src/telemetry.rs#L413)
 
 **関連**　[検査結果の 5 分類](#outcome)
 
@@ -138,7 +138,7 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 
 **期間の注意**　UTC の現在から指定日数を引き、両端を含めます。空行は無視し、JSON・時刻の不正、未来、対象外の古い記録、重複は集計対象から外して件数を示します。古いログにイベント ID はありません。既知の全項目が時刻を含めて等しい場合だけ同じ記録として扱います。偶然一致した行や、異なる時刻の二重起動を完全には区別できません。従来互換の `total_events=0` は読み取れた件数です。`coverage.state=unavailable` なら実際の呼び出し数は未取得です。
 
-**原文**　[`telemetry.rs L169`](../../crates/codex-harness/src/telemetry.rs#L169) · [`telemetry.rs L233`](../../crates/codex-harness/src/telemetry.rs#L233)
+**原文**　[`telemetry.rs L182`](../../crates/codex-harness/src/telemetry.rs#L182) · [`telemetry.rs L246`](../../crates/codex-harness/src/telemetry.rs#L246)
 
 ---
 

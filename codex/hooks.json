@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.local/bin/codex-harness hook session-start",
+            "command": "\"$HOME/.local/bin/codex-harness\" hook session-start",
             "timeout": 5
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.local/bin/codex-harness hook user-prompt-submit",
+            "command": "\"$HOME/.local/bin/codex-harness\" hook user-prompt-submit",
             "timeout": 3
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.local/bin/codex-harness hook pre-tool-use",
+            "command": "\"$HOME/.local/bin/codex-harness\" hook pre-tool-use",
             "timeout": 5
           }
         ]
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.local/bin/codex-harness hook permission-request",
+            "command": "\"$HOME/.local/bin/codex-harness\" hook permission-request",
             "timeout": 3
           }
         ]
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.local/bin/codex-harness hook post-tool-use",
+            "command": "\"$HOME/.local/bin/codex-harness\" hook post-tool-use",
             "timeout": 5
           }
         ]
@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.local/bin/codex-harness hook stop",
+            "command": "\"$HOME/.local/bin/codex-harness\" hook stop",
             "timeout": 130
           }
         ]
@@ -73,7 +73,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.local/bin/codex-harness hook session-end",
+            "command": "\"$HOME/.local/bin/codex-harness\" hook session-end",
             "timeout": 3
           }
         ]
