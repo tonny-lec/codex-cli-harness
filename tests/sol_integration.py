@@ -310,6 +310,170 @@ class Workflow(unittest.TestCase):
         self.assertEqual(reflected["by_stage"]["run"]["holdout_failures"], 0)
         self.assertEqual(reflected["by_stage"]["verify"]["holdout_failures"], 0)
 
+    def track(self, version, *, expect=0, **change):
+        return self.call("track", "zero", "--revision", version, body=change, expect=expect)
+
+    def board(self, *args, **kwargs):
+        return self.call("dashboard", "zero", "--work", "--json", *args, **kwargs)
+
+    def test_work_is_bound_to_evidence_and_final_tree(self):
+        self.start()
+        self.plan()
+        started = self.track(0, goal="0 の修正", steps=[
+            dict(id="build", name="実装", kind="run", check="候補の5行が合格", case=self.cid,
+                 request="bad", at=self.rev, state="approval"),
+            dict(id="review", name="独立レビュー", kind="review", check="全差分を確認", after=["build"]),
+            dict(id="accept", name="統合", kind="apply", check="適用と全体検証", after=["review"])])
+        view = self.board()
+        self.assertEqual(view["counts"], {"approval": 1, "blocked": 2})
+        self.assertFalse((self.tools / "calls").exists())
+        (self.tools / "wrong").touch()
+        self.effect("run", "--plan", self.pid, key="bad", expect=1)
+        failed = self.board("--step", "build")["steps"][0]
+        self.assertEqual(failed["state"], "failed")
+        self.assertEqual(failed["verification"]["failed"], 1)
+        self.assertEqual(failed["budget"]["remaining"], 11)
+        self.assertEqual(self.board("--since", started["cursor"])["steps"][0]["id"], "build")
+        (self.tools / "wrong").unlink()
+        self.track(1, steps=[dict(id="build", request="run", at=self.rev, state="approval")])
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.assertEqual(self.board()["done"], 1)
+        self.track(2, finish="too-early", expect=4)
+        self.track(2, steps=[dict(id="review", case=self.cid, request="review", at=self.rev, state="approval")])
+        self.effect("review", "--run", self.rid)
+        self.assertEqual(self.board()["done"], 2)
+        self.track(3, steps=[dict(id="accept", case=self.cid, run=self.rid, state="approval")])
+        self.assertEqual(self.board()["counts"]["approval"], 1)
+        self.track(4, finish="no-application", expect=4)
+        approval = self.consent(self.call(*self.apply_args(), expect=3))
+        self.call(*self.apply_args(), "--approval", "-", body=approval)
+        self.assertEqual(self.board()["status"], "unverified")
+        saved = self.track(4, finish="final-check-1")
+        before = [fingerprint(tree) for tree in (self.repo, self.state, self.home, self.tools)]
+        self.assertEqual(self.board()["status"], "completed")
+        self.assertEqual(self.board("--since", saved["cursor"])["steps"], [])
+        self.assertEqual(self.call("resume", "zero", "--work", "--json")["done"], 3)
+        self.assertEqual(before, [fingerprint(tree) for tree in (self.repo, self.state, self.home, self.tools)])
+        # The same receipt cannot certify an unrelated, newly invented goal.
+        unrelated = dict(goal="別の依頼", finish="claim", steps=[
+            dict(id="x", name="統合", check="全体検証", kind="apply", case=self.cid, run=self.rid)])
+        refused = self.call("track", "other", "--revision", 0, body=unrelated, expect=4)
+        self.assertEqual(refused["error"]["code"], "historical_application")
+        (self.repo / "amount.py").write_text(SOURCE)
+        changed = self.board("--summary")
+        self.assertNotEqual(changed["status"], "completed")
+        self.assertIn("stale", changed["counts"])
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 3)
+
+    def test_study_and_baseline_are_distinct_from_candidate_and_review(self):
+        self.start()
+        study_at = self.rev
+        self.effect("study", "--question", "境界値")
+        self.plan()
+        before_at = self.rev
+        self.effect("verify", "--plan", self.pid, key="before")
+        self.track(0, goal="段階的修正", steps=[
+            dict(id="s", name="調査", check="出典", kind="study", case=self.cid, request="study", at=study_at),
+            dict(id="b", name="再現", check="変更前検査", kind="verify", case=self.cid, request="before", at=before_at),
+            dict(id="r", name="修正", check="変更後検査", kind="run", case=self.cid,
+                 request="run", at=self.rev, after=["s", "b"]),
+            dict(id="a", name="適用", check="全体検証", kind="apply", after=["r"])])
+        self.assertEqual(self.board()["done"], 2)
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.assertEqual(self.board()["done"], 3)
+        self.assertEqual(self.board("--step", "b")["steps"][0]["verification"]["scope"], "baseline")
+        self.effect("review", "--run", self.rid)
+        self.track(1, steps=[dict(id="a", case=self.cid, run=self.rid)])
+        self.call(*self.apply_args(), "--approval", "-", body=self.consent(self.call(*self.apply_args(), expect=3)))
+        self.track(2, finish="report")
+        self.assertEqual(self.board()["status"], "completed")
+
+    def test_receipt_does_not_mask_missing_public_run_history(self):
+        shim = self.tool("sol-view", '''#!/usr/bin/env python3
+import json, subprocess, sys
+from pathlib import Path
+p = subprocess.run([SOL_BINARY, *sys.argv[1:]], capture_output=True, timeout=20)
+d = json.loads(p.stdout)
+if d.get("command") == "history" and Path(__file__).with_name("omit").exists():
+    data = d["data"]
+    data["operations"] = [o for o in data["operations"] if o["action"] != "run"]
+    data["total"] = len(data["operations"])
+print(json.dumps(d))
+sys.exit(p.returncode)
+'''.replace("SOL_BINARY", repr(str(SOL))))
+        self.start(binary=shim)
+        self.plan()
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.effect("review", "--run", self.rid)
+        self.track(0, goal="確認", steps=[dict(id="a", name="統合", kind="apply", case=self.cid,
+                                            run=self.rid, check="全体検証")])
+        self.call(*self.apply_args(), "--approval", "-", body=self.consent(self.call(*self.apply_args(), expect=3)))
+        self.track(1, finish="actual-proof")
+        self.assertEqual(self.board()["status"], "completed")
+        (self.tools / "omit").touch()
+        self.assertEqual(self.board()["counts"], {"unknown": 1})
+        (self.tools / "omit").unlink()
+        self.assertEqual(self.board()["status"], "completed")
+        file, = self.policy.parent.glob("sol-bridge/project-*.json")
+        doc = json.loads(file.read_bytes())
+        doc["reference"] = "different"
+        file.write_text(json.dumps(doc))
+        self.assertEqual(self.board()["counts"], {"unknown": 1})
+        self.assertEqual(self.call("dashboard", self.cid, "--json")["project"]["status"], "unknown")
+
+    def test_two_sequential_applications_need_a_continuous_verification_chain(self):
+        # Separate candidates on the same original tree. Set up all project files first.
+        (self.repo / "other.py").write_text(SOURCE)
+        (self.repo / "othercheck.py").write_text((self.repo / "check.py").read_text().replace("from amount", "from other"))
+        self.verify.write_text(self.verify.read_text() + "python3 -B othercheck.py normal\n")
+        self.start()
+        self.plan()
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.effect("review", "--run", self.rid)
+        self.track(0, goal="2件の修正", steps=[
+            dict(id="a", kind="apply", name="最初", check="全体検証", case=self.cid, run=self.rid),
+            dict(id="b", kind="apply", name="次", check="統合検証", after=["a"])])
+        self.call(*self.apply_args(), "--approval", "-", body=self.consent(self.call(*self.apply_args(), expect=3)))
+        self.assertEqual(self.board()["done"], 1)
+        self.tool("codex", CODEX.replace('Path("amount.py").write_text', 'Path("other.py").write_text'))
+        second = self.call("create", "--goal", "次の境界値", "--read", "other.py", "--read", "othercheck.py")
+        self.cid, self.rev = second["case_id"], second["revision"]
+        task = json.loads(json.dumps(TASK).replace("amount.py", "other.py").replace("check.py", "othercheck.py"))
+        task["checks"] = task["checks"][:2]
+        self.plan(task)
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.effect("review", "--run", self.rid)
+        self.track(1, steps=[dict(id="b", case=self.cid, run=self.rid)])
+        self.call(*self.apply_args(), "--approval", "-", body=self.consent(self.call(*self.apply_args(), expect=3)))
+        self.track(2, finish="integrated")
+        self.assertEqual(self.board()["status"], "completed")
+        self.assertEqual(self.call("resume", "zero", "--work", "--json")["deliverables"], ["a", "b"])
+        self.assertEqual((self.repo / "other.py").read_text(), FIX)
+        (self.repo / "amount.py").write_text(SOURCE)
+        self.assertNotEqual(self.board()["status"], "completed")
+
+    def test_work_review_resolution_and_failed_verification(self):
+        self.candidate()
+        (self.tools / "doubt").touch()
+        at = self.rev
+        self.track(0, goal="修正の受け入れ", steps=[
+            dict(id="review", name="レビュー", check="未確認点を解消", kind="review",
+                 case=self.cid, request="review", at=at),
+            dict(id="accept", name="統合", check="適用と全体検証", kind="apply", after=["review"])])
+        self.effect("review", "--run", self.rid)
+        self.assertEqual(self.board()["counts"]["decision"], 1)
+        case_summary = self.call("dashboard", self.cid, "--compact", "--json")
+        self.assertEqual(case_summary["operation"]["unchecked_count"], 1)
+        self.verify.write_text("#!/bin/sh\nexit 1\n")
+        self.track(1, steps=[dict(id="accept", case=self.cid, run=self.rid, state="approval")])
+        approval = self.consent(self.call(*self.apply_args(), expect=3), resolution="manual-checked")
+        self.call(*self.apply_args(), "--approval", "-", body=approval, expect=1)
+        view = self.board("--step", "accept")["steps"][0]
+        self.assertEqual(view["state"], "failed")
+        self.assertTrue(view["applied"])
+        self.assertEqual(view["project"], "failed")
+        self.track(2, finish="failed", expect=4)
+
     def test_progress_and_resume_are_read_only_and_compact(self):
         self.start()
         (self.tools / "open-question").touch()
@@ -342,7 +506,10 @@ class Workflow(unittest.TestCase):
         self.start()
         self.gate()
         command = ["study", self.cid, "--revision", self.rev, "--request-id", "stop1", "--question", "調査"]
+        self.track(0, goal="中断", steps=[dict(id="read", name="調査", check="根拠", kind="study",
+                                              case=self.cid, request="stop1", at=self.rev)])
         proc = self.launch(command, self.consent(self.call(*command, expect=3)))
+        self.assertEqual(self.board()["counts"], {"running": 1})
         during = self.call("dashboard", self.cid, "--json")
         self.assertEqual(during["operation"]["status"], "running")
         self.assertEqual(during["operation"]["request_id"], "stop1")
@@ -352,6 +519,9 @@ class Workflow(unittest.TestCase):
         resumed = self.call("resume", self.cid, "--json")
         self.assertEqual(resumed["operation"]["status"], "interrupted")
         self.assertFalse(resumed["operation"]["metrics_complete"])
+        restarted = self.call("resume", "zero", "--work", "--json")
+        self.assertEqual(restarted["counts"], {"interrupted": 1})
+        self.assertEqual(restarted["steps"][0]["request"], "stop1")
         self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
         self.assertEqual(fingerprint(self.repo), self.original)
 
@@ -477,6 +647,10 @@ class Workflow(unittest.TestCase):
         second, b = self.study("second", "alt.py", parallel=True)
         overlap, c = self.study("overlap", parallel=True)
         third, d = self.study("third", "third.py", parallel=True)
+        self.track(0, goal="独立調査", steps=[
+            dict(id=cmd[5], name=cmd[5], kind="study", case=cmd[1], request=cmd[5],
+                 at=cmd[3], check="出典を確認") for cmd in (first, second)] + [
+            dict(id="join", name="統合", after=["first", "second"], check="矛盾を照合")])
         self.call(*first, "--approval", "-", body=dict(a, independent="other"), expect=1)
         self.assertFalse((self.tools / "calls").exists())
         self.gate()
@@ -494,16 +668,22 @@ class Workflow(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             check = lambda cmd: self.call("dashboard", cmd[1], "--json")["operation"]["status"]
             self.assertEqual(list(pool.map(check, (first, second))), ["running", "running"])
+        self.assertEqual(self.board()["counts"], {"running": 2, "blocked": 1})
         os.write(self.release, b"11")
         replies = [json.loads(p.communicate(timeout=15)[0]) for p in (one, two)]
         self.assertEqual([p.returncode for p in (one, two)], [0, 1])
         self.assertEqual([r["operation"]["status"] for r in replies], ["succeeded", "failed"])
+        self.assertEqual(self.board()["counts"], {"done": 1, "failed": 1, "blocked": 1})
+        self.assertEqual(self.board("--step", "first")["steps"][0]["budget"]["remaining"], 11)
         (self.tools / "one-failure").unlink()
         self.assertTrue(self.call(*first)["replayed"])
         self.cid = second[1]
         self.rev = self.call("resume", self.cid, "--json")["revision"]
+        self.track(1, steps=[dict(id="second", request="recover", at=self.rev)])
         os.write(self.release, b"1")
         self.effect("study", "--question", "再確認", key="recover")
+        self.assertEqual(self.board()["counts"], {"done": 2, "ready": 1})
+        self.assertEqual(self.board("--step", "second")["steps"][0]["budget"]["remaining"], 10)
         sources = [i["path"] for c in (first, second) for i in self.call("show", c[1])["data"]["items"]
                    if i["kind"] == "finding"]
         self.assertEqual(sources, ["amount.py", "alt.py"])
@@ -568,14 +748,99 @@ class Workflow(unittest.TestCase):
         self.call(*self.apply_args(), "--approval", "-", body=self.consent(preview), expect=3)
         self.assertEqual(fingerprint(self.repo), self.original)
 
+    def test_active_review_keeps_exact_candidate_checks_and_does_not_finish(self):
+        self.start()
+        self.plan()
+        self.track(0, goal="進行中の候補", steps=[
+            dict(id="b", name="実装", check="回帰検査", kind="run", case=self.cid, request="build", at=self.rev),
+            dict(id="v", name="再検査", check="同じ候補", kind="verify", after=["b"]),
+            dict(id="r", name="レビュー", check="全範囲", kind="review", after=["v"])])
+        self.gate()
+        (self.tools / "wrong").touch()
+        cmd = ["run", self.cid, "--revision", self.rev, "--request-id", "build",
+               "--plan", self.pid, "--attempts", "2"]
+        proc = self.launch(cmd, self.consent(self.call(*cmd, expect=3)))
+        self.assertEqual(self.board()["counts"], {"running": 1, "blocked": 2})
+        self.assertEqual(self.board("--step", "b")["steps"][0]["budget"]["remaining"], 10)
+        os.write(self.release, b"1")
+        self.assertTrue(select.select([self.waiting], [], [], 15)[0], proc.poll())
+        self.assertEqual(os.read(self.waiting, 1), b"1")
+        self.assertEqual(self.board()["counts"], {"retrying": 1, "blocked": 2})
+        (self.tools / "wrong").unlink()
+        os.write(self.release, b"1")
+        out, err = proc.communicate(timeout=15)
+        self.assertEqual(proc.returncode, 0, err[:120])
+        result = json.loads(out)
+        self.rev, self.rid = result["revision"], result["run_id"]
+        self.track(1, steps=[dict(id="v", case=self.cid, request="verify", at=self.rev)])
+        self.effect("verify", "--run", self.rid)
+        self.track(2, steps=[dict(id="r", case=self.cid, request="audit", at=self.rev)])
+        cmd = ["review", self.cid, "--revision", self.rev, "--request-id", "audit", "--run", self.rid]
+        proc = self.launch(cmd, self.consent(self.call(*cmd, expect=3)))
+        self.assertEqual(self.call("status", self.cid)["verification"]["status"], "running")
+        self.assertEqual(self.board()["counts"], {"done": 2, "running": 1})
+        step = self.board("--step", "v")["steps"][0]
+        self.assertEqual((step["verification"]["status"], step["verification"]["source"]), ("passed", "recheck"))
+        self.assertEqual(self.call("resume", "zero", "--work", "--json")["focus"], ["r"])
+        self.track(3, finish="still-running", expect=4)
+        os.write(self.release, b"1")
+        out, err = proc.communicate(timeout=15)
+        self.assertEqual(proc.returncode, 0, err[:120])
+        self.assertEqual(self.board()["counts"], {"done": 3})
+        self.assertEqual(self.board()["status"], "unverified")
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 3)
+
+    def test_parent_can_put_a_success_on_hold_or_retire_it(self):
+        self.start()
+        self.track(0, goal="調査", steps=[
+            dict(id="s", name="調査", kind="study", check="根拠を確認", case=self.cid,
+                 request="study", at=self.rev, state="approval"),
+            dict(id="d", name="判断", check="反証を確認", after=["s"])])
+        self.effect("study", "--question", "調査")
+        self.assertEqual(self.board()["counts"], {"done": 1, "ready": 1})
+        self.track(1, steps=[dict(id="s", state="decision")])
+        self.assertEqual(self.board()["counts"], {"decision": 1, "blocked": 1})
+        self.track(2, steps=[dict(id="s", state="stale")])
+        paused = self.board("--step", "s")["steps"][0]
+        self.assertEqual(paused["state"], "stale")
+        self.assertNotIn("request", paused)
+        self.track(3, steps=[dict(id="s", kind="parent", state="pending")])
+        self.assertEqual(self.board()["counts"], {"ready": 1, "blocked": 1})
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+
+    def test_an_unlinked_failed_review_cannot_disappear_from_compact(self):
+        self.start()
+        self.plan()
+        self.track(0, goal="修正", steps=[
+            dict(id="s", name="実装", kind="run", check="回帰検査", case=self.cid,
+                 request="run", at=self.rev)])
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.assertEqual(self.board()["done"], 1)
+        (self.tools / "fail").touch()
+        self.effect("review", "--run", self.rid, expect=1)
+        board = self.board()
+        self.assertEqual(board["done"], 1)
+        self.assertEqual(board["other_operations"], {"failed": 1})
+        view = self.call("resume", "zero", "--work", "--json")
+        self.assertEqual(view["attention"][0]["case"], self.cid)
+        self.assertEqual(view["attention"][0]["action"], "review")
+        self.assertEqual(self.board("--since", board["cursor"])["other_operations"], {"failed": 1})
+        (self.tools / "fail").unlink()
+        self.effect("review", "--run", self.rid, key="review2")
+        self.assertNotIn("other_operations", self.board())
+
     def test_newest_review_failure_blocks_old_success(self):
         self.candidate()
+        self.track(0, goal="レビュー", steps=[dict(id="r", name="レビュー", check="差分を確認", kind="review",
+                                               case=self.cid, request="review", at=self.rev)])
         self.effect("review", "--run", self.rid)
+        self.assertEqual(self.board()["done"], 1)
         self.call(*self.apply_args(), expect=3)
         (self.tools / "fail").touch()
         self.effect("review", "--run", self.rid, key="second", expect=1)
         view = self.call("resume", self.cid, "--json")
         self.assertEqual(view["details"]["latest"]["review"]["status"], "failed")
+        self.assertEqual(self.board()["done"], 0)
         self.assertEqual(view["details"]["review"]["status"], "failed")
         self.call(*self.apply_args(), expect=4)
         self.assertEqual(fingerprint(self.repo), self.original)
@@ -717,7 +982,10 @@ sys.exit(p.returncode)
 
     def test_refreshed_source_cannot_retain_a_superseded_study(self):
         self.start()
+        self.track(0, goal="調査", steps=[dict(id="s", name="調査", check="根拠を引用", kind="study",
+                                             case=self.cid, request="study", at=self.rev)])
         self.effect("study", "--question", "元の原因")
+        self.assertEqual(self.board()["done"], 1)
         before = self.call("resume", self.cid, "--json")
         self.assertIn("study", before["details"]["latest"])
         self.assertTrue(before["operation"]["current"])
@@ -726,8 +994,63 @@ sys.exit(p.returncode)
         after = self.call("resume", self.cid, "--json")
         self.assertFalse(after["operation"]["current"])
         self.assertNotIn("study", after["details"]["latest"])
+        self.assertEqual(self.board()["counts"], {"stale": 1})
         self.assertIn("再調査", after["next"])
         self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+
+    def test_work_head_and_linked_worktree_are_not_interchangeable(self):
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.repo,
+                   env=dict(HOME=str(self.home), PATH=self.env["PATH"], TMPDIR=tempfile.gettempdir()), timeout=10)
+        git("init", "-q", "-b", "codex/first")
+        git("add", "--", "amount.py")
+        git("-c", "user.name=Demo", "-c", "user.email=test@example.com", "commit", "-qm", "fixture")
+        other = self.repo.parent / "second"
+        git("worktree", "add", "-q", "-b", "codex/second", str(other))
+        self.start()
+        self.track(0, goal="作業中", steps=[dict(id="a", name="要件", check="対照", state="done", proof="ref")])
+        self.assertEqual(self.board()["done"], 1)
+        self.call("enable", "--bin", SOL, cwd=other)
+        self.assertEqual(self.call("works", cwd=other)["works"], [])
+        self.assertEqual(self.board(cwd=other, expect=1)["status"], "unknown")
+        git("switch", "-qc", "codex/other")
+        self.assertFalse(self.board()["same_head"])
+        self.assertEqual(self.board()["counts"], {"stale": 1})
+        self.track(1, decisions=["不一致"], expect=4)
+        git("switch", "-q", "codex/first")
+        self.assertTrue(self.board()["same_head"])
+        self.assertEqual(self.board()["done"], 1)
+        self.track(1, steps=[dict(id="b", name="調査", kind="study", after=["a"], check="根拠",
+                                 case=self.cid, request="ask", at=self.rev, state="approval")])
+        git("add", "--", "check.py")
+        git("-c", "user.name=Demo", "-c", "user.email=test@example.com", "commit", "-qm", "step")
+        head = git("rev-parse", "HEAD")
+        changed = self.call("resume", "zero", "--work", "--json")
+        self.assertFalse(changed["same_head"])
+        self.assertEqual(changed["counts"], {"stale": 2})
+        self.track(2, adopt_head="f" * 64, expect=4)
+        self.track(2, adopt_head=changed["current_head"], finish="injected", expect=2)
+        updated = self.track(2, adopt_head=changed["current_head"])
+        self.assertEqual(set(updated["invalidated"]), {"a", "b"})
+        self.assertTrue(self.board()["same_head"])
+        self.assertEqual(self.board()["done"], 0)
+        self.assertNotIn("proof", self.board("--step", "a")["steps"][0])
+        self.assertNotIn("case", self.board("--step", "b")["steps"][0])
+        self.track(3, steps=[dict(id="a", state="done", proof="new-check")])
+        self.assertEqual(self.board()["done"], 1)
+        self.assertEqual(git("rev-parse", "HEAD"), head)
+        self.assertFalse((self.tools / "calls").exists())
+
+    def test_missing_case_does_not_hide_known_progress(self):
+        self.start()
+        self.track(0, goal="一部欠損", steps=[
+            dict(id="a", name="要件", check="対照", state="done", proof="ref"),
+            dict(id="lost", name="調査", check="証拠", kind="study", case="missing", request="q", at=1),
+            dict(id="join", name="統合", check="検証", after=["lost"])])
+        view = self.board("--summary")
+        self.assertEqual(view["counts"], {"done": 1, "unknown": 1, "blocked": 1})
+        self.assertIsNone(view["open"])
+        self.assertFalse((self.tools / "calls").exists())
 
     def test_subproject_does_not_opt_in_parent_or_sibling(self):
         outer = self.repo.parent / "mono"
@@ -798,6 +1121,8 @@ sys.exit(p.returncode)
         edited = note.read_bytes()
         self.candidate()
         self.effect("review", "--run", self.rid)
+        self.track(0, goal="原本", steps=[dict(id="a", name="適用", check="全体", kind="apply",
+                                            case=self.cid, run=self.rid)])
         cmd = self.apply_args()
         first = self.call(*cmd, expect=3)
         self.assertEqual(first["approval"]["target"]["verification"]["scope"], "candidate")
@@ -805,6 +1130,15 @@ sys.exit(p.returncode)
         self.assertEqual((self.repo / "amount.py").read_text(), FIX)
         self.assertEqual(staged, git("ls-files", "-s"))
         self.assertEqual(edited, note.read_bytes())
+        self.track(1, finish="checked")
+        # Git status can execute repository-configured programs. The read path must not.
+        sentinel = self.tools / "unexpected"
+        self.tool("monitor", "#!/bin/sh\ntouch " + str(sentinel) + "\n")
+        git("config", "core.fsmonitor", str(self.tools / "monitor"))
+        self.assertEqual(self.board()["status"], "completed")
+        self.assertFalse(sentinel.exists())
+        note.write_text("changed after the full check")
+        self.assertNotEqual(self.board()["status"], "completed")
 
     def test_blocked_check_is_never_launched(self):
         self.start()

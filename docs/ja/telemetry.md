@@ -145,6 +145,8 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 <a id="sol-reflection"></a>
 ## Sol と合わせた振り返り
 
+[工程表](sol.md#work) は再開用です。`track` はフックイベントを新設せず、`harness-reflect` も工程表から人の判断やトークン数を推測しません。親の使用量、キャッシュ、子との合計は、対応する同じ範囲の計測値がない限り不明です。[表示量の比較](sol-evaluation.md#phase7) ではバイト数・文字数と推定値を分けています。
+
 [Sol を有効化したプロジェクト](sol.md#start)で、親に次のように依頼できます。一括導入なら `$harness-reflect` を使います。
 
 > $harness:harness-reflect 直近30日のフックとこの場所の Sol 履歴を集計して。失敗や再試行が多い工程、検査の見逃し、不要な処理、引き継ぎ、トークンを調べて。変更せず、効果の見込みと確かめ方を提示して。
@@ -170,6 +172,6 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 
 フックの月別追記を止めるには親を起動する環境に `CODEX_HARNESS_NO_TELEMETRY=1` を設定します。既存の記録、保護、セッション状態、Sol 自身の案件管理・復旧用履歴は残ります。以前のバイナリでは停止指定が効きません。連携を止めるには別途 [disable](sol.md#remove) を使います。
 
-保存期限による自動消去はありません。関連処理を終え、必要なら退避して、導入先の `telemetry/events-YYYY-MM.jsonl` を対象月だけ削除してください。残存した会話用の状態、適用記録、Sol の案件は別の場所です。案件記録を失うと再送の判定と上限の計算もできなくなります。集計は別のデータベースを作りません。
+保存期限による自動消去はありません。関連処理を終え、必要なら退避して、導入先の `telemetry/events-YYYY-MM.jsonl` を対象月だけ削除してください。残存した会話用の状態、[工程表と適用記録](sol.md#remove)、Sol の案件は別の場所です。案件記録を失うと再送の判定と上限の計算もできなくなります。集計は別のデータベースを作りません。
 
 [← Stop の判定と理由コード](stop.md) · [目次](README.md) · [CLI の管理コマンド →](cli.md)

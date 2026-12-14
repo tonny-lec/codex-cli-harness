@@ -68,9 +68,9 @@ class Protocol(unittest.TestCase):
         for name in ["AGENTS.md", "config.toml"]:
             (self.config / name).write_text("preserve")
 
-    def cli(self, *args, exit=0, env=None, cwd=None):
+    def cli(self, *args, exit=0, env=None, cwd=None, body=None):
         res = subprocess.run([sys.executable, "-I", "-B", BRIDGE, *args],
-                             cwd=cwd or self.repo, env=env or self.env, input="", text=True,
+                             cwd=cwd or self.repo, env=env or self.env, input=json.dumps(body) if body is not None else "", text=True,
                              capture_output=True, timeout=15)
         self.assertEqual(res.returncode, exit, res.stdout[:500] + res.stderr[:200])
         self.assertNotIn("SENSITIVE_TEST", res.stderr + res.stdout)
@@ -91,6 +91,173 @@ class Protocol(unittest.TestCase):
         self.cli("list", exit=1)
         for name in ["AGENTS.md", "config.toml"]:
             self.assertEqual((self.config / name).read_text(), "preserve")
+        self.assertEqual(list(self.repo.iterdir()), [])
+
+    def track(self, n, *, exit=0, **body):
+        return self.cli("track", "search", "--revision", str(n), body=body, exit=exit)
+
+    def board(self, *args, **kwargs):
+        return self.cli("dashboard", "search", "--work", "--json", *args, **kwargs)
+
+    def test_progress_is_optional_incremental_and_never_self_certifies(self):
+        self.cli("enable", "--bin", self.sol)
+        self.assertEqual(self.cli("works")["works"], [])
+        folder = self.config / "sol-bridge"
+        self.assertEqual(len(list(folder.iterdir())), 1)
+        first = self.track(0, goal="検索", constraints=["個人情報を返さない"], decisions=["部分一致"],
+                           steps=[dict(id="a", name="要件", check="境界値を明記", state="running"),
+                                  dict(id="b", name="設計", check="仕様を照合", after=["a"]),
+                                  dict(id="c", name="画面", check="空入力を確認", after=["b"], state="draft")])
+        self.assertEqual(first["revision"], 1)
+        self.assertEqual(self.cli("works")["works"][0]["id"], "search")
+        self.assertEqual(self.board("--since", first["cursor"])["steps"], [])
+        self.assertEqual(self.board("--step", "b")["steps"][0]["state"], "blocked")
+        self.track(1, steps=[dict(id="b", state="done", proof="before-a")], exit=4)
+        self.track(1, steps=[dict(id="a", state="done")], exit=2)
+        second = self.track(1, steps=[dict(id="a", state="done", proof="requirements-1")])
+        self.assertEqual(self.track(1, decisions=["上書き"], exit=4)["error"]["code"], "work_conflict")
+        self.assertEqual([s["id"] for s in self.board("--since", first["cursor"])["steps"]], ["a", "b"])
+        self.assertEqual(self.board("--since", second["cursor"])["steps"], [])
+        self.assertTrue(self.board("--since", "lost")["reset"])
+        self.track(2, steps=[dict(id="b", state="done", proof="decision-1"), dict(id="c", state="skipped")])
+        self.track(3, finish="model-claim", exit=4)
+        self.assertEqual(self.board()["status"], "unverified")
+        self.assertEqual((self.board()["done"], self.board()["total"]), (2, 2))
+        updated = self.track(3, steps=[dict(id="a", check="制約を更新")])
+        self.assertEqual(set(updated["invalidated"]), {"a", "b"})
+        self.assertEqual(self.board()["done"], 0)
+        self.track(4, remove=["a"], exit=2)
+        self.track(4, steps=[dict(id="a", after=["b"])], exit=2)
+        self.track(4, remove=["c"], steps=[dict(id="d", name="確認", check="再現", state="decision")])
+        view = self.cli("resume", "search", "--work", "--json")
+        self.assertEqual(view["constraints"], ["個人情報を返さない"])
+        self.assertEqual(view["decisions"], ["部分一致"])
+        self.assertEqual(view["counts"]["decision"], 1)
+        self.assertEqual(list(self.repo.iterdir()), [])
+        self.assertFalse(set((self.root / "log").read_text().splitlines()) - {"capabilities", "list"})
+
+    def test_bad_work_and_sensitive_or_executable_content_never_become_progress(self):
+        self.cli("enable", "--bin", self.sol)
+        step = dict(id="a", name="仕様", check="根拠を確認")
+        for bad in [dict(name="bad\x1b[0m"), dict(check="A\u202eB"), dict(name="X\nY"),
+                    dict(id="../other"), dict(command=["touch", "unexpected"]),
+                    dict(kind="study", state="done", proof="claim")]:
+            self.track(0, goal="調査", steps=[step | bad], exit=2)
+        self.track(0, goal="調査", steps=[step, step], exit=2)
+        self.track(0, goal="sk-" + "Z" * 30, steps=[step], exit=2)
+        self.assertEqual(self.cli("works")["works"], [])
+        self.track(0, goal="調査", steps=[step])
+        path, = (self.config / "sol-bridge").glob("work-*.json")
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        before = path.read_bytes()
+        self.board("--summary")
+        self.assertEqual(before, path.read_bytes())
+        path.write_bytes(before.replace(b'"pending"', b'"done"'))
+        self.assertEqual(self.board(exit=1)["status"], "unknown")
+        path.write_bytes(b"{")
+        self.assertEqual(self.board(exit=1)["status"], "unknown")
+        path.unlink()
+        path.symlink_to(self.config / "AGENTS.md")
+        self.assertEqual(self.board(exit=1)["status"], "unknown")
+        self.assertEqual((self.config / "AGENTS.md").read_text(), "preserve")
+        self.assertEqual(list(self.repo.iterdir()), [])
+
+    def test_lost_or_invalid_delta_cannot_inject_display_text(self):
+        import hashlib
+        self.cli("enable", "--bin", self.sol)
+        start = self.track(0, goal="調査", steps=[dict(id="a", name="仕様", check="確認")])
+        self.track(1, steps=[dict(id="a", state="running")])
+        file, = (self.config / "sol-bridge").glob("work-*.json")
+        original = json.loads(file.read_bytes())
+        def replace(row):
+            del row["checksum"]
+            row["checksum"] = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
+            file.write_text(json.dumps(row))
+        replace(original | {"finish": "bad\x1b[1m"})
+        self.assertEqual(self.cli("resume", "search", "--work", "--json", exit=1)["status"], "unknown")
+        original["mark"]["delta"]["\x1b[2J"] = "f" * 24
+        replace(original)
+        changed = self.board("--since", start["cursor"])
+        self.assertTrue(changed["reset"])
+        self.assertNotIn("removed", changed)
+        self.assertEqual(changed["steps"][0]["state"], "running")
+
+    def test_long_work_changes_recovery_and_important_exceptions(self):
+        self.cli("enable", "--bin", self.sol)
+        steps = [dict(id=f"s{i}", name=f"工程{i}", check="正常な対照を確認",
+                      state="done", proof=f"result-{i}") for i in range(100)]
+        before = self.track(0, goal="長期", steps=steps)
+        updated = self.track(1, steps=[dict(id="s81", state="approval"), dict(id="s99", state="failed")])
+        delta = self.board("--since", before["cursor"])
+        self.assertEqual([r["id"] for r in delta["steps"]], ["s81", "s99"])
+        self.assertEqual(delta["counts"], {"done": 98, "approval": 1, "failed": 1})
+        idle = self.board("--since", updated["cursor"])
+        self.assertEqual(idle["steps"], [])
+        self.assertEqual(idle["counts"], delta["counts"])
+        self.assertLess(len(json.dumps(idle)), 500)
+        self.assertEqual(len(self.board("--since", "another-session")["steps"]), 100)
+        recovered = self.cli("resume", "search", "--work", "--json")
+        self.assertEqual({r["id"] for r in recovered["steps"]}, {"s81", "s99"})
+        self.assertNotIn("result-41", str(recovered))
+        self.assertNotIn("result-41", str(self.board("--step", "s81")))
+        self.assertEqual(len(self.board("--summary")["steps"]), 100)
+        self.track(2, remove=["s99"], steps=[dict(id="s81", state="interrupted")])
+        split = self.board("--since", updated["cursor"])
+        self.assertEqual(split["removed"], ["s99"])
+        self.assertEqual(split["total"], 99)
+        self.assertTrue(self.board("--since", before["cursor"])["reset"])
+        self.cli("disable")
+        self.assertEqual(self.board(exit=1)["error"]["code"], "not_enabled")
+        self.cli("enable", "--bin", self.sol)
+        self.assertEqual(self.board()["counts"]["interrupted"], 1)
+
+    def test_concurrent_work_edits_and_root_isolation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        self.cli("enable", "--bin", self.sol)
+        self.track(0, goal="調査", steps=[dict(id="a", name="現状", check="根拠を明示")])
+        def update(value):
+            return subprocess.run([sys.executable, "-IB", BRIDGE, "track", "search", "--revision", "1"],
+                                  cwd=self.repo, env=self.env, input=json.dumps({"decisions": [value]}),
+                                  capture_output=True, text=True, timeout=15)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            replies = list(pool.map(update, ("A", "B")))
+        self.assertEqual(sorted(p.returncode for p in replies), [0, 4])
+        winner = "A" if replies[0].returncode == 0 else "B"
+        self.assertEqual(self.cli("resume", "search", "--work", "--json")["decisions"], [winner])
+        self.assertEqual(self.board()["revision"], 2)
+        self.cli("track", "another", "--revision", "0",
+                 body=dict(goal="分離", steps=[dict(id="a", name="現状", check="根拠")]))
+        first = self.cli("works", "--limit", "1")
+        self.assertEqual(first["total"], 2)
+        second = self.cli("works", "--limit", "1", "--offset", "1")
+        self.assertEqual({p["works"][0]["id"] for p in (first, second)}, {"search", "another"})
+        self.cli("works", "--limit", "0", exit=2)
+        sibling = self.root / "other-project"
+        sibling.mkdir()
+        self.cli("enable", "--bin", self.sol, cwd=sibling)
+        self.assertEqual(self.cli("works", cwd=sibling)["works"], [])
+        self.assertEqual(self.board(cwd=sibling, exit=1)["status"], "unknown")
+        self.board("--step", "missing", exit=2)
+        self.board("--step", "a", "--summary", exit=2)
+        self.board("--approval", "-", exit=2)
+        self.board("--since", "bad\nvalue", exit=2)
+
+    def test_read_only_views_never_probe_a_writable_temporary_directory(self):
+        self.cli("enable", "--bin", self.sol)
+        self.track(0, goal="確認", steps=[dict(id="a", name="調査", check="引用")])
+        probe = """import runpy, sys, tempfile
+def denied():
+    raise FileNotFoundError("no writable temporary directory")
+tempfile.gettempdir = denied
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")"""
+        for command in (["works"], ["dashboard", "search", "--work"], ["resume", "search", "--work"]):
+            p = subprocess.run([sys.executable, "-IB", "-c", probe, BRIDGE, *command], cwd=self.repo,
+                               env=self.env, input="", text=True, capture_output=True, timeout=15)
+            self.assertEqual(p.returncode, 0, p.stdout[:250])
+        bad = self.board(env=dict(self.env, TMPDIR=str(self.repo)), exit=1)
+        self.assertEqual(bad["error"]["code"], "unsafe_tmpdir")
+        self.cli("track", "example", exit=2)
         self.assertEqual(list(self.repo.iterdir()), [])
 
     def test_protocol_errors_no_activation(self):

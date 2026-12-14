@@ -97,7 +97,7 @@ pub fn handle_start(input: &HookInput, codex_home: &Path, started: Instant) -> H
             "$sol"
         };
         let context = format!(
-            "Sol parent mode for this directory. Use {skill} for technical investigation, planning, implementation, tests and review. Questions are read-only. Check the project and consent before delegating. If Sol is unavailable, report the blocker. Direct development requires an explicit user request. Never redelegate as a worker."
+            "Sol parent mode here. Use {skill} for development, progress and resume. Questions stay read-only. Verify scope and consent. Report unavailable Sol. Direct work requires an explicit request. Workers never delegate."
         );
         return HookOutput::json_stdout(
             serde_json::json!({

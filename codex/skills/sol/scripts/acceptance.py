@@ -85,14 +85,17 @@ def git(client, cwd, *args, patch=b""):
     return out
 
 
-def snapshot(client, extra=()):
+def snapshot(client, extra=(), *, passive=False):
     """Hash the check and edits. Use metadata only for unrelated files, which may be protected."""
     root = client.root
     state = {}
     if (root / ".git").exists():
-        state["index"] = sha(git(client, root, "ls-files", "-sz"))
-        state["head"] = sha(git(client, root, "status", "--porcelain=v2", "--branch", "-uno", "-z"))
-        names = git(client, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        # A dashboard must never invoke a checkout's clean filters or fsmonitor.
+        flags = ("-c", "core.fsmonitor=false") if passive else ()
+        state["index"] = sha(git(client, root, *flags, "ls-files", "-sz"))
+        if not passive:
+            state["head"] = sha(git(client, root, "status", "--porcelain=v2", "--branch", "-uno", "-z"))
+        names = git(client, root, *flags, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
         paths = {os.fsdecode(n) for n in names.split(b"\0") if n}
     else:
         paths = set()
@@ -113,7 +116,7 @@ def snapshot(client, extra=()):
             files[name] = None
             continue
         files[name] = [info.st_mode, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
-        if name == VERIFY or name in extra:
+        if name == VERIFY or (not passive and name in extra):
             files[name].append(sha(regular(path, 4194304)))
     return digest([state, files])
 
@@ -235,6 +238,8 @@ def apply(client, path, case, opts, consent):
     report.update(applied=False, project={"status": "not_run"}, approval_digest=human["digest"],
                   reference=human["reference"], resolution=human.get("resolution"), patch_sha256=sha(patch),
                   started_at=datetime.now(timezone.utc).isoformat())
+    # Link historical application records without storing patch content or project paths.
+    report["progress"] = dict(before=snapshot(client, passive=True), **inspected)
     with output.open("x") as f:
         json.dump(report, f)
     git(client, client.root, "apply", "--whitespace=error-all", "-", patch=patch)
@@ -255,6 +260,8 @@ def apply(client, path, case, opts, consent):
         require(sha(regular(script, 1048576)) == target["script_sha256"], "applied_files_changed", 4)
         before = snapshot(client, expected)
         rc, log = execute([str(script), "--full"], client.root, client.env, client.timeout, combined=True)
+        if rc == 0:
+            report["progress"]["after"] = snapshot(client, expected, passive=True)
         after = snapshot(client, expected)
         unset = rc == 78 and b"CODEX_VERIFY_UNCONFIGURED" in log
         state = "not_run" if unset else "failed" if rc else "passed" if before == after else "changed"
@@ -264,10 +271,13 @@ def apply(client, path, case, opts, consent):
         code = exc.status if isinstance(exc, Stop) else 130 if isinstance(exc, KeyboardInterrupt) else 1
         report["project"] = {"status": {124: "timeout", 130: "interrupted"}.get(code, "unknown")}
     report.update(ended_at=datetime.now(timezone.utc).isoformat(), outcome="succeeded" if not code else "incomplete")
+    report["checksum"] = digest(report)
     try:
         record(output, report)
     except OSError as exc:
         raise Stop("receipt_failed", 1, applied=True, project=report["project"]) from exc
+    # Keep new integrity metadata local, outside the parent's apply response.
+    del report["progress"], report["checksum"]
     if code:
         raise Stop("project_check_" + report["project"]["status"], code, **report)
     return report

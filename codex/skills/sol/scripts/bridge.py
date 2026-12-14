@@ -25,10 +25,11 @@ OPTIONS = {
     "study": "question independent", "compare": "question", "review": "run", "run": "plan attempts", "verify": "run plan",
     "enable": "bin timeout jobs budget study-limit compare-limit run-limit verify-limit review-limit",
     "doctor": "bin", "disable": "", "apply": "plan run approval",
-    "dashboard": "json", "resume": "json", "reflect": "days",
+    "dashboard": "json work compact summary step since", "resume": "json work", "reflect": "days",
+    "track": "revision", "works": "offset limit",
 }
-NO_CASE = {"enable", "doctor", "disable", "list", "capabilities", "create", "reflect"}
-FLAGS = {"history", "detail", "json"}
+NO_CASE = {"enable", "doctor", "disable", "list", "capabilities", "create", "reflect", "works"}
+FLAGS = {"history", "detail", "json", "work", "compact", "summary"}
 HELP = """Sol 連携   選択したプロジェクトのルートで実行
   doctor [--bin /path/to/sol]    互換性と対象を確認
   enable [--bin /path/to/sol] [--timeout 秒] [--jobs 1|2] [--budget 12]
@@ -37,7 +38,10 @@ HELP = """Sol 連携   選択したプロジェクトのルートで実行
   reflect [--days 30]            この場所の案件と導入先全体のフックを集計
   list | create --goal 目的 [--read ファイル ...]
   status 案件ID [--request-id 依頼ID] | show 案件ID [--item 番号]
-  dashboard 案件ID [--json] | resume 案件ID [--json]    進捗・再開の照合
+  dashboard 案件ID [--compact] [--json] | resume 案件ID [--json]
+  works [--offset 位置 --limit 件数] | track 作業ID --revision 版    工程の一覧・更新（標準入力 JSON、作成は版0）
+  dashboard 作業ID --work [--summary | --step 工程ID | --since 基準] [--json]
+  resume 作業ID --work [--json]    目的・制約・判断と次の工程
   study|compare 案件ID --revision 版 --request-id ID --question 質問
   study のみ --independent 参照ID で独立性を確認済みの調査を最大2件まで並行
   run|verify|review 案件ID --revision 版 --request-id ID --plan 計画ID または --run 実行ID
@@ -86,6 +90,13 @@ def parse(argv):
         require(opts.get("question", "").strip() not in ("", "-"), "question_required", 2)
     if "independent" in opts:
         require(ident(opts["independent"]), "invalid_reference", 2)
+    if action == "track":
+        revision = opts.get("revision", "")
+        require(revision.isascii() and revision.isdecimal() and len(revision) <= 16, "revision_required", 2)
+    if action == "dashboard":
+        modes = opts.keys() & {"compact", "summary", "step", "since"}
+        require(len(modes) <= 1 and (not modes or ("work" in opts) == ("compact" not in modes))
+                and all(ident(opts[k]) for k in ("step", "since") if k in opts), "invalid_arguments", 2)
     return action, case, opts
 
 
@@ -296,13 +307,14 @@ def setup(action, opts, root, path):
             "capabilities": client.caps, "timeout": client.timeout, "limits": client.limits}
 
 
-def configured(root, path):
+def configured(root, path, *, read_only=False):
     require(path.is_file() and not path.is_symlink(), "not_enabled")
     raw = regular(path, 8192)
     config = decode(raw)
     require(config["version"] == 1 and is_hash(config["project_id"]) and count(config["timeout"])
             and 1 <= config["timeout"] <= 3600, "invalid_config")
-    client = Client(config["binary"], root, Path(config["state"]), config["project_id"], config["timeout"])
+    client = Client(config["binary"], root, Path(config["state"]), config["project_id"], config["timeout"],
+                    read_only=read_only)
     client.registration = sha(raw)
     client.limits = limits(config.get("limits", {}))
     return client
@@ -315,16 +327,29 @@ def dispatch(argv):
     path = location(root)
     if action in ("doctor", "enable", "disable"):
         return setup(action, opts, root, path)
-    client = configured(root, path)
+    read_only = (action in READS | {"dashboard", "resume", "works", "list", "reflect", "capabilities"}
+                 or (action == "plan" and "task" not in opts))
+    client = configured(root, path, read_only=read_only)
     if action == "reflect":
         from reflection import reflect
         days = opts.get("days", "30")
         require(days.isascii() and days.isdecimal() and 1 <= len(days) <= 5 and 1 <= int(days) <= 36500,
                 "invalid_days", 2)
         return reflect(client, path, int(days))
+    if action in ("track", "works") or opts.get("work"):
+        from progress import list_work, track, view_work
+        if action == "works":
+            return list_work(client, path, opts)
+        if action == "track":
+            data = stdin_json(131072)
+            with lease(path, action, client):
+                return track(client, path, case, int(opts["revision"]), data)
+        return view_work(client, path, case, opts, resume=action == "resume")
     if action in ("dashboard", "resume"):
-        from dashboard import dashboard, render
+        from dashboard import compact, dashboard, render
         view = dashboard(client, path, case, action == "resume")
+        if opts.get("compact"):
+            return compact(view, opts.get("json"))
         return view if opts.get("json") else render(view)
     if action == "apply":
         from acceptance import apply
@@ -348,7 +373,7 @@ def dispatch(argv):
         # Check current policy against the item's source before asking for the original line.
         overview = client.call("show", case, "--history")
         require(any(str(i["id"]) == opts["item"] for i in overview["data"]["items"]), "item_not_found")
-    if action in READS | {"capabilities", "list"} or (action == "plan" and "task" not in opts):
+    if read_only:
         doc = client.call(action, case, *arguments(opts), body=body)
     else:
         with lease(path, action, client):

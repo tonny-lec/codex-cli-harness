@@ -6,6 +6,8 @@ The published v0.2.0 plugin for Codex CLI has seven hooks and twelve skills. It 
 
 The source tree also has an optional skill, `$harness:sol`. See the [local build and opt-in guide in Japanese](docs/ja/sol.md#start). It requires a separate compatible Sol installation. A parent can delegate technical work, resume a case and check a reviewed patch. Model use, checks and application have distinct approval scopes. The published marketplace pin remains unchanged.
 
+For multi-step work the parent can show a plan, track dependencies across cases and resume from a compact view. The [progress CLI](docs/ja/sol.md#work) runs without a model. See the [measurements](docs/ja/sol-evaluation.md#phase7) for costs and limits.
+
 See [limits and parallel studies](docs/ja/sol.md#limits), [local reporting](docs/ja/telemetry.md#sol-reflection), [measurements and limitations](docs/ja/sol-evaluation.md#measure) and [disabling the integration](docs/ja/sol.md#remove).
 
 ## Quick start
