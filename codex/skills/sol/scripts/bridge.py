@@ -480,6 +480,10 @@ def main():
         # Only forward local guidance, never arbitrary text from a child response.
         result = dict(status="unknown", error=result["error"], next=hint or "照会に失敗しました。対象と終了理由を確認してください",
                       **({"diagnostic": result["diagnostic"]} if "diagnostic" in result else {}))
+    elif code and len(sys.argv) > 1 and sys.argv[1] in ("note", "confirm", "decide", "reject", "withdraw"):
+        # A failed write can leave a valid plan that predates the correction.
+        warning = "変更の保存を確認できません。古い計画で進まず、同じ案件の show で条件を照合してください"
+        result["next"] = warning + ("。" + result["next"] if result.get("next") else "")
     print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
     return code
 

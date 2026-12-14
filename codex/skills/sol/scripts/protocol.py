@@ -617,8 +617,8 @@ class Client:
         self.guard(paths, doc, until=until)
         return doc
 
-    def history(self, case, revision, *, duplicates=None):
-        rows = {}
+    def history_pages(self, case, revision):
+        """Newest first. Every page must still describe the same case revision."""
         offset = 0
         total = None
         while True:
@@ -630,11 +630,17 @@ class Client:
             require(count(data["total"]) and data["total"] <= 10000 and isinstance(data["operations"], list)
                     and data["total"] == total and len(data["operations"]) == min(100, total - offset),
                     "incomplete_history")
-            for entry in data["operations"]:
+            yield page
+            offset += len(data["operations"])
+            if offset == total:
+                return
+
+    def history(self, case, revision, *, duplicates=None):
+        rows = {}
+        for page in self.history_pages(case, revision):
+            for entry in page["data"]["operations"]:
                 if entry["id"] in rows:
                     require(duplicates is not None and rows[entry["id"]] == entry, "duplicate_operation")
                     duplicates.append(entry["id"])
                 rows[entry["id"]] = entry
-            offset += len(data["operations"])
-            if offset == data["total"]:
-                return list(rows.values())
+        return list(rows.values())

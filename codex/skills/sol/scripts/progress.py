@@ -6,7 +6,7 @@ import json
 
 from acceptance import BOUND, ignored_stamp, latest, passive_snapshot, receipt, record
 from budget import retry_remaining, usage
-from dashboard import LABELS, STAGES, read_receipt, short
+from dashboard import LABELS, STAGES, budget_line, check_summary, read_receipt, short
 from protocol import EFFECTS, Stop, count, decode, digest, execute, ident, is_hash, regular, require
 
 MAX_SIZE = 512 * 1024
@@ -56,9 +56,9 @@ def validate(plan):
                   and (LINK & row.keys()) == ({"case", "run"} if kind == "apply" else {"case", "request", "at"}))
             if kind != "apply":
                 check(count(row["at"]) and row["at"] > 0)
-            key = (row["case"], field, row[field])
-            check(key not in used)
-            used.add(key)
+            link = (row["case"], field, row[field])
+            check(link not in used)
+            used.add(link)
     check(all(set(deps) <= graph.keys() for deps in graph.values()))
     try:
         return tuple(TopologicalSorter(graph).static_order())
@@ -134,7 +134,8 @@ def revise(plan, patch):
     check(set(remove) <= rows.keys() and len(remove) == len(set(remove)))
     for key in remove:
         del rows[key]
-    changed, touched, edits = set(), set(), set()
+    touched: set[str] = set()
+    changed, edits = set(), set()
     global_edit = "adopt_head" in patch or any(plan.get(k) != patch[k] for k in TEXT & patch.keys())
     for item in changes:
         check(isinstance(item, dict) and ident(item.get("id")) and item["id"] not in touched | set(remove))
@@ -220,25 +221,20 @@ def case_view(client, path, case, rows, detail):
     require(len(targets) <= 1, "ambiguous_application")
     project, saved = application(client, path, doc, targets[0]) if targets else (None, None)
     history = [op] if op else []
-    budget = None
-    if detail:
-        history = client.history(case, revision)
-        budget = usage(client, history)
-    elif saved or (op and requests - {op["request_id"]}):
-        # The default case budget fits in one page. Never page through unrelated history here.
-        limit = min(100, max(client.limits["budget"] if saved else 12, len(requests)))
-        reply = client.call("history", case, "--limit", limit)
-        require(all(reply[k] == doc[k] for k in (*BOUND, "input_state", "status", "plan_valid")),
-                "revision_conflict", 4)
-        history = reply["data"]["operations"]
-        total = reply["data"]["total"]
-        require(len(history) == min(limit, total), "incomplete_history")
-        if total > limit:
-            for key in sorted(requests - {o["request_id"] for o in history}):
-                result = client.call("status", case, "--request-id", key)
-                require(result["revision"] == revision and result["operation"]["request_id"] == key,
-                        "request_conflict")
-                history.append(result["operation"])
+    if detail or saved or (op and requests - {op["request_id"]}):
+        # Keep newer operations through the last linked request. An isolated old
+        # success cannot show whether a later review replaced it.
+        history = []
+        missing = requests.copy()
+        for page in client.history_pages(case, revision):
+            require(all(page[k] == doc[k] for k in (*BOUND, "input_state", "status", "plan_valid")),
+                    "revision_conflict", 4)
+            operations = page["data"]["operations"]
+            history.extend(operations)
+            missing.difference_update(o["request_id"] for o in operations)
+            if not detail and not saved and not missing:
+                break
+    budget = usage(client, history) if detail else None
     if history or op:
         require(history and op and history[0]["id"] == op["id"] and history[0]["status"] == op["status"],
                 "incomplete_history")
@@ -283,7 +279,7 @@ def verified_chain(client, cases):
     passed = {case: info["saved"]["progress"] for case, info in cases.items()
               if info.get("saved") and info["project"]["status"] == "passed"
               and info["project"].get("ignored_current", True)}
-    accepted = set()
+    accepted: set[str] = set()
     if passed:
         try:
             stamp, _ = passive_snapshot(client)
@@ -309,31 +305,52 @@ def verified_chain(client, cases):
     return accepted
 
 
+def application_state(row, info, accepted):
+    doc = info["doc"]
+    project = info["project"]
+    row.update(project=project["status"], applied=project.get("applied", False))
+    if project["status"] == "unknown":
+        return "unknown"
+    if row["applied"]:
+        if "reason" in project:
+            row.update(historical=True, reason=project["reason"])
+            return "unverified"
+        if project["status"] != "passed":
+            return {"failed": "failed", "interrupted": "interrupted", "changed": "stale"}.get(
+                project["status"], "unverified")
+        if accepted:
+            data = info["saved"]
+            row.update(patch=data["patch_sha256"], approval_ref=data["reference"],
+                       resolution=data.get("resolution"), verified_at=data["ended_at"])
+            return "done"
+        return "stale" if info["saved"] else "unverified"
+    if doc["run_id"] != row["run"] or doc["input_state"] != "current":
+        return "stale"
+    return "approval" if doc["status"] == "checked" else "unverified"
+
+
+def check_record(info, op):
+    """Show checks only when the request, plan, run and input agree."""
+    kind = op["action"]
+    exact = info["baselines"].get(op["request_id"])
+    doc = exact or (info["doc"] if kind == "review" else info["checked_doc"])
+    if exact and (doc["status"] == "superseded" or doc["plan_id"] != info["doc"]["plan_id"]):
+        return None
+    if any(op[k] != doc[k] for k in ("plan_id", "run_id", "input_sha256")):
+        return None
+    # The public baseline status identifies replacements. Other checks need the latest operation.
+    if not exact and kind in ("verify", "review"):
+        ids = (o["id"] for o in info["history"] if o["action"] == kind and o["run_id"] == op["run_id"])
+        if next(ids, None) != op["id"]:
+            return None
+    return doc
+
+
 def operation_state(row, info, accepted):
     doc, kind = info["doc"], row["kind"]
     row["revision"] = doc["revision"]
     if kind == "apply":
-        project = info["project"]
-        row.update(project=project["status"], applied=project.get("applied", False))
-        if project["status"] == "unknown":
-            return "unknown"
-        if row["applied"]:
-            if "reason" in project:
-                row.update(historical=True, reason=project["reason"])
-                return "unverified"
-            if project["status"] != "passed":
-                return {"failed": "failed", "interrupted": "interrupted", "changed": "stale"}.get(
-                    project["status"], "unverified")
-            if accepted:
-                data = info["saved"]
-                row.update(patch=data["patch_sha256"], approval_ref=data["reference"],
-                           resolution=data.get("resolution"), verified_at=data["ended_at"])
-                return "done"
-            return "stale" if info["saved"] else "unverified"
-        if doc["run_id"] != row["run"] or doc["input_state"] != "current":
-            return "stale"
-        return "approval" if doc["status"] == "checked" else "unverified"
-
+        return application_state(row, info, accepted)
     op = info["ops"].get(row["request"])
     if not op:
         if doc["input_state"] != "current":
@@ -347,18 +364,12 @@ def operation_state(row, info, accepted):
                plan=op["plan_id"], run=op["run_id"], metrics_complete=op["metrics_complete"])
     if not accepted and (doc["input_state"] != "current" or doc["status"] in ("superseded", "artifact_invalid")):
         return "stale"
-    baseline = info["baselines"].get(row["request"])
-    if baseline:
-        if baseline["status"] == "superseded" or baseline["plan_id"] != doc["plan_id"]:
+    if kind in ("run", "verify", "review"):
+        linked = check_record(info, op)
+        if linked is None:
             return "stale"
-        doc = baseline
-    elif kind in ("run", "verify"):
-        doc = info["checked_doc"]
-    if kind in ("run", "review", "verify"):
+        doc = linked
         row["verification"] = doc["verification"]
-        if (op["plan_id"] != doc["plan_id"] or op["run_id"] != doc["run_id"]
-                or op["input_sha256"] != doc["input_sha256"]):
-            return "stale"
     if op["status"] == "running":
         return "retrying" if doc["attempt"] > 1 and kind == "run" else "running"
     if op["status"] != "succeeded":
@@ -374,13 +385,17 @@ def operation_state(row, info, accepted):
             return "stale"
         row["items"] = items
         return "unverified" if op.get("omitted") or op["model_calls"] != 1 else "done"
+    return checked_state(row, doc, op, info["saved"] if accepted else None)
 
-    if baseline and accepted:
+
+def checked_state(row, doc, op, saved):
+    kind = op["action"]
+    baseline = kind == "verify" and op["run_id"] is None
+    if saved and baseline:
         row.pop("verification")
         row["historical"] = True
-        return "done" if op["check_calls"] and op["revision"] < info["saved"]["revision"] else "unverified"
-    if accepted:
-        saved = info["saved"]
+        return "done" if op["check_calls"] and op["revision"] < saved["revision"] else "unverified"
+    if saved:
         marker = {"run": "run_operation", "review": "review_operation", "verify": "check_operation"}[kind]
         if op["id"] != saved["progress"][marker] or op["candidate"] != saved["candidate_sha256"]:
             return "stale"
@@ -389,16 +404,13 @@ def operation_state(row, info, accepted):
     v = doc["verification"]
     if not doc["plan_valid"] or v["status"] != "passed":
         return "failed" if v["status"] == "failed" else "unverified"
-    if kind == "verify" and op["run_id"] is None:
+    if baseline:
         return "done" if v["scope"] == "baseline" and v["source"] == "baseline" else "unverified"
     if (doc["status"] != "checked" or v["scope"] != "candidate" or not is_hash(op["candidate"])
             or op["candidate"] != doc["candidate_sha256"]):
         return "unverified"
     if kind == "run":
         return "done" if op["model_calls"] and op["check_calls"] else "unknown"
-    latest = next((o for o in info["history"] if o["action"] == kind and o["run_id"] == op["run_id"]), None)
-    if not latest or latest["id"] != op["id"]:
-        return "stale"
     if kind == "verify":
         return "done" if v["source"] == "recheck" and op["check_calls"] else "unverified"
     review = doc["data"]["review"]
@@ -436,7 +448,8 @@ def observe(client, path, plan, detail=None):
     head = branch(client)
     current = head == plan["head"]
     rows = {s["id"]: dict(s) for s in plan["steps"]}
-    groups, cases = {}, {}
+    groups: dict[str, list[dict]] = {}
+    cases = {}
     for row in rows.values():
         if "case" in row and row["state"] not in OMIT and current:
             groups.setdefault(row["case"], []).append(row)
@@ -446,7 +459,8 @@ def observe(client, path, plan, detail=None):
         except (Stop, OSError, KeyError, ValueError, TypeError) as exc:
             cases[case] = {"error": exc.output["error"]["code"] if isinstance(exc, Stop) else "invalid_record"}
     accepted = verified_chain(client, cases)
-    opened = manual = 0
+    opened: int | None = 0
+    manual: int | None = 0
     attention = []
     for case, info in cases.items():
         if "doc" in info and case not in accepted:
@@ -626,11 +640,9 @@ def render(view, rows, resume, detail):
             row = rows[key]
             parts.append(f"{short(row['name'], 24)} {NAMES[row['state']]}")
             shown.add(row["state"])
-    for state in ALERTS:
-        if counts[state] and (state not in shown or counts[state] > 1):
-            parts.append(f"{NAMES[state]}{counts[state]}")
-    for state, n in view.get("other_operations", {}).items():
-        parts.append(f"別操作の{NAMES[state]}{n}")
+    parts.extend(f"{NAMES[state]}{counts[state]}" for state in ALERTS
+                 if counts[state] and (state not in shown or counts[state] > 1))
+    parts.extend(f"別操作の{NAMES[state]}{n}" for state, n in view.get("other_operations", {}).items())
     if view["open"] is None:
         parts.append("未解決数不明")
     elif view["open"] or view["manual"]:
@@ -648,8 +660,8 @@ def render(view, rows, resume, detail):
     if "goal" in view:
         out.append(f"{view['goal']}  版{view['revision']}")
     out.append("｜".join(parts))
-    for issue in view.get("attention", ()):
-        out.append(f"! {issue['case']} {STAGES[issue['action']]} {NAMES[issue['state']]} 操作ID {issue['operation']}")
+    out.extend(f"! {i['case']} {STAGES[i['action']]} {NAMES[i['state']]} 操作ID {i['operation']}"
+               for i in view.get("attention", ()))
     if resume:
         for field, title in (("constraints", "制約"), ("decisions", "決定")):
             if view[field]:
@@ -667,43 +679,29 @@ def render(view, rows, resume, detail):
         mark = {"done": "✓", "running": "▶", "retrying": "▶", "failed": "×", "ready": "○"}.get(state, "·")
         owner = "親" if row["kind"] in ("parent", "apply") else "Sol"
         out.append(f"{mark} {key} {row['name']}  {owner}  {NAMES[state]}")
-        if resume or detail:
-            if row.get("case"):
-                out.append("  " + " ".join(f"{k}={row[k]}" for k in ("case", "request", "revision", "reason")
-                                            if row.get(k) is not None))
-            if row.get("waiting"):
-                out.append("  前提待ち " + ", ".join(row["waiting"]))
-        if detail:
-            out.append("  完了条件 " + row["check"])
-            for field, title in (("after", "依存"), ("proof", "根拠"), ("operation", "操作ID"),
-                                 ("plan", "計画ID"), ("run", "実行ID"), ("items", "記録番号"),
-                                 ("findings", "指摘"), ("unchecked", "未確認"), ("patch", "差分 SHA-256"),
-                                 ("verified_at", "検証時刻"), ("resolution", "解決の記録"),
-                                 ("approval_ref", "承認の記録")):
-                value = row.get(field)
-                if value is not None and value != []:
-                    text = ", ".join(map(str, value)) if isinstance(value, list) else str(value)
-                    out.append(f"  {title} {text}")
-            if "result" in row:
-                clock = "経過" if row["metrics_complete"] else "途中記録"
-                out.append(f"  操作 {LABELS[row['result']]}  {clock} {row['elapsed_ms']} ms")
-            if "project" in row:
-                applied = {True: "適用済み", False: "適用記録なし", None: "適用不明"}[row["applied"]]
-                label = "適用時の全体検証" if row.get("historical") else "全体検証"
-                out.append(f"  原本 {applied}  {label} {LABELS[row['project']]}")
-            if row.get("approval_ref"):
-                out.append("  承認参照は過去の対象のみ")
-            if "verification" in row:
-                v = row["verification"]
-                scope = "適用時の候補" if row.get("historical") else "候補" if v["scope"] == "candidate" else "変更前"
-                out.append(f"  {scope}検査 {LABELS[v['status']]} 合格{v['passed']} 失敗{v['failed']}"
-                           f" 未実施{v['not_run']} 不可{v['unavailable']} 省略{v['skipped']} 手動{v['manual_count']}")
-            if "budget" in row:
-                budget = row["budget"]
-                out.append(f"  案件の試行枠 残り{budget['remaining']}/{budget['limit']} 途中記録{budget['incomplete']}")
-                if row["kind"] in EFFECTS:
-                    out.append(f"  {STAGES[row['kind']]} 残り{budget['stages'][row['kind']]['remaining']}"
-                               f" 同一対象の再試行枠 {budget.get('retry_remaining', '要照合')}")
-    for key in view.get("removed", ()):
-        out.append(f"− {key} 削除")
+        if row.get("case") and (resume or detail):
+            request = f"  依頼ID {row['request']}" if row.get("request") else ""
+            out.append(f"  現在の案件を照会  resume {row['case']}{request}")
+        if row.get("waiting"):
+            out.append("  前提待ち " + ", ".join(row["waiting"]))
+        if not detail:
+            continue
+        out.append("  完了条件 " + row["check"])
+        if row.get("reason"):
+            reason = row["reason"]
+            action = "操作 " + LABELS[row["result"]] if "result" in row else "理由"
+            detail_text = "" if reason == row.get("result") else "  " + LABELS.get(reason, reason)
+            out.append(f"  {action}{detail_text}")
+        for field, title in (("proof", "根拠"), ("findings", "指摘"), ("unchecked", "未確認")):
+            if row.get(field) is not None:
+                out.append(f"  {title} {row[field]}")
+        if "project" in row:
+            applied = {True: "適用済み", False: "適用記録なし", None: "適用不明"}[row["applied"]]
+            label = "適用時の全体検証" if row.get("historical") else "全体検証"
+            out.append(f"  原本 {applied}  {label} {LABELS[row['project']]}")
+        if "verification" in row:
+            out.append("  " + check_summary(row["verification"], bool(row.get("historical"))))
+        if "budget" in row and state != "stale":
+            out.append("  " + budget_line(row["budget"], row["kind"], row["budget"].get("retry_remaining")))
+    out.extend(f"− {key} 削除" for key in view.get("removed", ()))
     return "\n".join(out)
