@@ -62,6 +62,14 @@ cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
 
 ## プラグインと配布物を確認する
 
+対象ファイルを開発ブランチへ push すると、[Distribution](.github/workflows/distribution.yml) が Linux の arm64 と x86_64 で全テスト、リリースビルド、導入試験を実行します。同じブランチへの次の対象 push で古い実行を中止します。`main` への push と手動実行では macOS の arm64 と x86_64 も検査し、各実行の成果物を残します。`main` の手動実行では公開済みの Homebrew formula も試験します。
+
+macOS 固有の変更はマージ前に Actions → Distribution → Run workflow で作業ブランチを選んで確認してください。完了した実行の ID を `RUN_ID` に指定すると、GitHub CLI で検査対象と成否を照合できます。
+
+```bash
+gh run view "$RUN_ID" --json event,headBranch,jobs,conclusion | jq -e -f tests/distribution.jq
+```
+
 Git、Python 3.10 以降、Codex CLI 0.177.4 で試験できます。手元の CPU 向けにビルドし、リポジトリのルートから実行します。プロジェクトの作業ツリーにある現在のファイルが対象です。
 
 ```bash
