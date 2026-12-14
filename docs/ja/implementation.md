@@ -56,13 +56,13 @@
 | 定義 | 確認できること |
 | --- | --- |
 | [`sol_worker`](../../crates/codex-harness/src/hooks/session.rs#L11)・[`sol_enabled`](../../crates/codex-harness/src/hooks/session.rs#L23)・[`role`](../../crates/codex-harness/src/hooks/session.rs#L62) | 起動した場所、子の目印、登録の有無から案内と記録の種類を決める。 |
-| [`sol_guard`](../../crates/codex-harness/src/hooks/pre_tool.rs#L141)・[`Client.guard`](../../codex/skills/sol/scripts/protocol.py#L415) | ファイル名、入力と検査コマンドを既存ポリシーに照らす。 |
-| [`dispatch`](../../codex/skills/sol/scripts/bridge.py#L329)・[`setup`](../../codex/skills/sol/scripts/startup.py#L151)・[`effect`](../../codex/skills/sol/scripts/bridge.py#L179) | 操作を選び、設定、承認対象、入力と応答を照合する。 |
-| [`diagnose`](../../codex/skills/sol/scripts/startup.py#L87)・[`environment`](../../codex/skills/sol/scripts/protocol.py#L164)・[`verification`](../../codex/skills/sol/scripts/acceptance.py#L88) | 保存と排他、起動元の環境、外側の検証先と開発対象の対応を調べる。 |
-| [`Client.call`](../../codex/skills/sol/scripts/protocol.py#L458)・[`admit`](../../codex/skills/sol/scripts/budget.py#L61)・[`lease`](../../codex/skills/sol/scripts/budget.py#L101) | 公開 JSON と終了値、試行枠、同時に実行してよい範囲を確認する。 |
-| [`execute`](../../codex/skills/sol/scripts/protocol.py#L195)・[`Monitor` と `prepare_recovery`](../../codex/skills/sol/scripts/monitor.py) | 進展と親の観測を照合し、同じプロセスの待機期限、反復による停止、復旧の承認対象を扱う。[使い方と制限](sol.md#monitor) |
+| [`sol_guard`](../../crates/codex-harness/src/hooks/pre_tool.rs#L141)・[`Client.guard`](../../codex/skills/sol/scripts/protocol.py#L424) | ファイル名、入力と検査コマンドを既存ポリシーに照らす。 |
+| [`dispatch`](../../codex/skills/sol/scripts/bridge.py#L360)・[`setup`](../../codex/skills/sol/scripts/startup.py#L151)・[`effect`](../../codex/skills/sol/scripts/bridge.py#L179) | 操作を選び、設定、承認対象、入力と応答を照合する。 |
+| [`diagnose`](../../codex/skills/sol/scripts/startup.py#L87)・[`environment`](../../codex/skills/sol/scripts/protocol.py#L165)・[`verification`](../../codex/skills/sol/scripts/acceptance.py#L88) | 保存と排他、起動元の環境、外側の検証先と開発対象の対応を調べる。 |
+| [`Client.call`](../../codex/skills/sol/scripts/protocol.py#L467)・[`admit`](../../codex/skills/sol/scripts/budget.py#L61)・[`lease`](../../codex/skills/sol/scripts/budget.py#L101) | 公開 JSON と終了値、試行枠、同時に実行してよい範囲を確認する。 |
+| [`execute`](../../codex/skills/sol/scripts/protocol.py#L196)・[`Monitor` と `prepare_recovery`](../../codex/skills/sol/scripts/monitor.py) | 進展と親の観測を照合し、同じプロセスの待機期限、反復による停止、復旧の承認対象を扱う。[使い方と制限](sol.md#monitor) |
 | [`screen_review`](../../codex/skills/sol/scripts/acceptance.py#L223)・[`apply`](../../codex/skills/sol/scripts/acceptance.py#L282) | レビューに渡すパッチを点検する。適用時は対象と証拠を照合し、原本の結果を別途記録する。 |
-| [`dashboard`](../../codex/skills/sol/scripts/dashboard.py#L214)・[`details`](../../codex/skills/sol/scripts/dashboard.py#L85)・[`reflect`](../../codex/skills/sol/scripts/reflection.py#L186) | 進捗、再開時の判断材料、期間内の集計を読み取る。 |
+| [`dashboard`](../../codex/skills/sol/scripts/dashboard.py#L297)・[`details`](../../codex/skills/sol/scripts/dashboard.py#L160)・[`reflect`](../../codex/skills/sol/scripts/reflection.py#L186) | 進捗、再開時の判断材料、期間内の集計を読み取る。 |
 | [`track`](../../codex/skills/sol/scripts/progress.py#L503)・[`observe`](../../codex/skills/sol/scripts/progress.py#L422)・[`view_work`](../../codex/skills/sol/scripts/progress.py#L561) | 変更した工程だけを登録し、案件ごとの公開情報と適用時の根拠から状態を導く。再開・差分表示では工程表を書き換えない。 |
 | [`recording_disabled`](../../crates/codex-harness/src/telemetry.rs#L82)・[`append_for_role`](../../crates/codex-harness/src/telemetry.rs#L92)・[`report`](../../crates/codex-harness/src/telemetry.rs#L243) | 記録の停止、役割別保存、集計の分母と欠測を扱う。 |
 | [`plugin`](../../scripts/package.py#L48) | 配布に含めるファイルと明示指定した開発用ファイルを選ぶ。 |

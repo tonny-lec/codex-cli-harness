@@ -379,6 +379,20 @@ runpy.run_path(sys.argv[0], run_name="__main__")"""
                 client.call(*args)
             query.assert_called_once_with(*args)
 
+    def test_status_retry_cannot_extend_a_recovery_deadline(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from protocol import Client, Stop
+        with patch.dict(os.environ, self.env):
+            client = Client(self.sol, self.repo, self.home, timeout=900)
+        with patch("protocol.time.monotonic", return_value=10):
+            reader = client.recovery_reader()
+            for supplied, expected in [(None, 15), (20, 15), (12, 12)]:
+                with patch("protocol.execute", side_effect=Stop("busy", 4)) as send:
+                    with self.assertRaisesRegex(Stop, "^busy$"):
+                        reader.call("status", "case-a", until=supplied)
+                    self.assertEqual([call.kwargs["until"] for call in send.call_args_list], [expected, expected])
+        self.assertEqual((self.root / "log").read_text().splitlines(), ["capabilities"])
+
     def test_dedicated_scratch_does_not_block_a_status_read_when_disconnected(self):
         scratch = self.root / "dedicated"
         scratch.mkdir(mode=0o700)
@@ -467,6 +481,68 @@ runpy.run_path(sys.argv[0], run_name="__main__")"""
         raw = subprocess.check_output(["bash", installed / "scripts/summarize.sh", "7", "--sol"],
                                       cwd=self.repo, env=self.env, timeout=15)
         self.assertIsNone(json.loads(raw)["hooks"]["total_events"])
+
+    def test_recovery_reader_has_a_shared_deadline_and_cannot_launch_effects(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from protocol import Client, Stop
+        with patch.dict(os.environ, self.env):
+            client = Client(self.sol, self.repo, self.home, timeout=900)
+        with patch("protocol.time.monotonic", return_value=10):
+            reader = client.recovery_reader()
+        for args in [("run", "c"), ("verify", "c"), ("apply", "c"), ("plan", "c", "--task=-")]:
+            with self.assertRaisesRegex(Stop, "invalid_recovery"):
+                reader.call(*args)
+        with patch("protocol.time.monotonic", return_value=16), self.assertRaisesRegex(Stop, "timeout"):
+            reader.call("status", "c")
+        self.assertEqual((self.root / "log").read_text().splitlines(), ["capabilities"])
+        # The original client has no recovery deadline.
+        with patch.dict(os.environ, self.env):
+            self.assertEqual(client.call("list")["data"]["total"], 0)
+
+    def test_recovery_separates_public_regressions_and_uncertain_attempts(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from dashboard import run_diagnosis
+        state = dict(case_id="c", input_state="current", status="failed", plan_valid=True, input_sha256="i",
+                     plan_id="p", run_id="r", stage="model", attempt=1, candidate_sha256=None)
+        run = dict(action="run", status="failed", input_sha256="i", plan_id="p", run_id="r", request_id="req",
+                   reason="timeout", metrics_complete=True, model_calls=1, settings=dict(attempts=1))
+        client = type("Sample", (), dict(caps=dict(max_attempts=2)))()
+        budget = dict(remaining=3, stages=dict(run=dict(remaining=2)))
+        task = dict(checks=[dict(id="one", red="bad"), dict(id="private", red="bad", holdout=["other.py"]),
+                            dict(id="normal"), dict(id="two", replay={})])
+        rows = [dict(id=c["id"], status="not_run", holdout="holdout" in c, phase="after",
+                     kind="red" if "red" in c else "replay" if "replay" in c else "control")
+                for c in task["checks"]]
+
+        rows += [dict(r, phase="before", status="passed") for r in rows[:3]]
+        rows.append(dict(rows[3], phase="replay"))
+
+        def observe(**overrides):
+            return run_diagnosis(client, state, [dict(run, **overrides)], budget, task, rows)
+
+        self.assertEqual(observe()["pending"], ["one", "two"])
+        self.assertNotIn("private", str(observe()))
+        self.assertIsNone(observe(plan_id="other"))
+        self.assertIsNone(observe(run_id="other"))
+        self.assertIsNone(observe(input_sha256="other"))
+        self.assertEqual(observe(reason="cli")["decision"], "inspect_run")
+        self.assertEqual(observe(metrics_complete=False)["decision"], "inspect_run")
+        self.assertNotIn("focus", observe(model_calls=2))
+        self.assertNotIn("focus", observe(candidate="old"))
+        self.assertNotIn("focus", observe(attempt_count=2))
+        state["attempt"] = 2
+        self.assertNotIn("focus", observe())
+        state["attempt"] = 1
+        budget["remaining"] = 0
+        self.assertNotIn("focus", observe())
+        budget["remaining"] = 3
+        budget["stages"]["run"]["remaining"] = 0
+        self.assertNotIn("focus", observe())
+        budget["stages"]["run"]["remaining"] = 2
+        rows[-1]["holdout"] = True
+        self.assertNotIn("focus", observe())
+        del rows[-1]
+        self.assertNotIn("focus", observe())
 
     def test_observation_boundaries_and_duplicates(self):
         sys.path.insert(0, str(BRIDGE.parent))

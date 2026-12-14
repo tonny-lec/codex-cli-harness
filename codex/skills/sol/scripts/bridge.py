@@ -326,6 +326,37 @@ def location(root):
     return directory.resolve() / f"{st.st_dev}-{st.st_ino}.json"
 
 
+def attach_run_diagnosis(client, path, case, opts, failure):
+    """Enrich a failed run after releasing the lease. Never replace the original error or consent."""
+    code = failure["error"]["code"]
+    refused = code in ("retry_limit", "stage_budget", "case_budget", "recovery_unchanged")
+    op = failure.get("operation") or {}
+    stopped = (op.get("action") == "run" and op.get("request_id") == opts["request-id"]
+               and op.get("status") in ("failed", "interrupted") and op.get("reason") == code)
+    interrupted = (code in ("timeout", "interrupted", "loop_detected")
+                   and failure.get("diagnostic", {}).get("action") == "run")
+    if not (refused or stopped or interrupted):
+        return
+    failure.setdefault("next", "再実行せず同じ案件の resume と history を確認してください")
+    try:
+        from dashboard import dashboard
+        view = dashboard(client.recovery_reader(), path, case, True)
+        diagnosis = view.get("run_diagnosis")
+        if not diagnosis or view["plan_id"] != opts.get("plan"):
+            return
+        if refused:
+            if view["revision"] != int(opts["revision"]):
+                return
+        else:
+            run = view["details"]["latest"]["run"]
+            if (run["request_id"] != opts["request-id"] or run["revision"] != int(opts["revision"])
+                    or (op and run["id"] != op["id"]) or failure.get("run_id", run["run_id"]) != run["run_id"]):
+                return
+        failure.update(run_diagnosis=diagnosis, next=view["next"])
+    except (Stop, OSError, KeyError, ValueError, TypeError, IndexError, AttributeError, RecursionError):
+        failure["run_diagnosis"] = {"decision": "unknown"}
+
+
 def dispatch(argv):
     require(not worker(), "recursive_call")
     action, case, opts = parse(argv)
@@ -363,7 +394,12 @@ def dispatch(argv):
         with lease(path, action, client):
             return apply(client, path, case, opts, consent)
     if action in EFFECTS:
-        return effect(client, path, action, case, opts)
+        try:
+            return effect(client, path, action, case, opts)
+        except Stop as exc:
+            if action == "run":
+                attach_run_diagnosis(client, path, case, opts, exc.output)
+            raise
     require(action in COMMANDS, "invalid_command", 2)
     body = b""
     if action not in READS and action != "capabilities":

@@ -1,4 +1,5 @@
 """Checked, bounded subprocess boundary for the public sol case v1 protocol."""
+from copy import copy
 import hashlib
 import json
 import os
@@ -375,6 +376,14 @@ def validate(doc, action, status, project=None, case=None):
 
 
 class Client:
+    _recovery_until = None
+
+    def recovery_reader(self):
+        """Share one deadline across lookups, history pages and policy checks."""
+        reader = copy(self)
+        reader._recovery_until = time.monotonic() + min(5, self.timeout)
+        return reader
+
     def __init__(self, binary, root, state, project=None, timeout=900, *, read_only=False, config=None):
         self.root, self.state, self.project, self.timeout = root, state, project, timeout
         self.config = config or {}
@@ -465,6 +474,10 @@ class Client:
             return self._call(action, case, *args, **options)
 
     def _call(self, action, case=None, *args, body=b"", preview=False, monitor=None, until=None, request_id=None):
+        if self._recovery_until is not None:
+            require(action in ("status", "show", "history", "checks", "plan") and not body
+                    and all(not str(arg).startswith("--task") for arg in args), "invalid_recovery")
+            until = self._recovery_until if until is None else min(until, self._recovery_until)
         if action == "artifacts":
             require(self.env["SOL_TMPDIR"], "unsafe_tmpdir")
         if action == "create":

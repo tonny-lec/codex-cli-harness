@@ -326,6 +326,37 @@ python3 -I "$bridge" study "$C" --revision "$N" --request-id plan-1 \
 
 橋は案件の直近と同じ工程の直近の公開履歴から、中断・時間切れ・`stalled` を照合します。承認参照の本人性、復旧案の意味、履歴登録前の中断や別経路での実行は親が確認します。履歴がなくても手順は同じです。保存中の応答喪失は `show` と `plan` で保存済みかを確認し、先に再送しないでください。
 
+### 実装が止まったときの読み方
+
+`run` の失敗・中断や、試行枠・計画未変更による拒否の後、橋は同じ案件の状態・履歴・計画・検査行を照合します。追加照会の制限時間は全体で 5 秒です。登録上限が短い場合はその秒数を使います。元の終了値、`error.code`、時間切れの `diagnostic`、復旧承認用の `recovery` は維持します。照会でモデルや検査を起動したり、計画を保存したり、原本を編集したりすることはありません。
+
+調査を 1 回行い、同じ計画の実装が 1 回失敗し、次の実装で候補作成が時間切れになった例です。応答から判断に使う項目を抜き出しています。
+
+```json
+{
+  "error": {"code": "timeout"},
+  "recovery": {"state": "awaiting_approval", "suggested": "split"},
+  "run_diagnosis": {
+    "status": "incomplete", "stage": "model",
+    "remaining": {"case": 9, "run": 2, "target": 0},
+    "decision": "isolate_regression", "focus": "first", "pending": ["first", "second"]
+  }
+}
+```
+
+この例で上限に達したのは同じ入力・計画の試行（`target`）です。案件全体（`case`）は残り 9 枠、実装工程（`run`）は残り 2 枠です。依頼は未完了で、追加実行には復旧案への明示承認が必要です。`dashboard` は `resume` を案内します。`resume CASE --json` は直近の操作が調査でも、現行の実装に対応する `run_diagnosis` を再計算します。
+
+| `run_diagnosis.decision` | 次に確認すること |
+|---|---|
+| `isolate_regression` | 未実施の公開回帰検査が複数あります。計画順の先頭 `focus` を単独で検証できるか、依存関係と適用順を確認します。`pending` は分割の検討対象です。正常例・独立検査を含め、残る要件と検査の引き継ぎを示してから Sol に再計画を依頼します |
+| `inspect_timeout` | 候補作成が時間切れです。実行環境と計画の対象範囲を照合します。子が何を待っていたかは未確定です |
+| `inspect_baseline`、`inspect_checks` | それぞれ変更前の検査、候補検査が止まった段階です。`checks` で未達・未実施の行を調べます |
+| `inspect_run`、`unknown`、診断なし | 中断、照会失敗、入力や実行の不一致などが考えられます。元の依頼 ID で状態と履歴を照合し、確認できるまで再実行を保留します |
+
+新しい計画を保存すると古い候補は現行から外れます。上限を回避するための ID の付け替え、検査の削除、秒数だけの変更は行いません。
+
+### 終了値と次の確認
+
 | 表示・終了値 | 次の確認 |
 |---|---|
 | `sol_unavailable`、`incompatible_sol` | 実行可能な絶対パス、`sol case capabilities --json` の v1・対応操作、モデルを確認 |
