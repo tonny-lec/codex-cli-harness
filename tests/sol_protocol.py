@@ -256,10 +256,77 @@ runpy.run_path(sys.argv[0], run_name="__main__")"""
             p = subprocess.run([sys.executable, "-IB", "-c", probe, BRIDGE, *command], cwd=self.repo,
                                env=self.env, input="", text=True, capture_output=True, timeout=15)
             self.assertEqual(p.returncode, 0, p.stdout[:250])
-        bad = self.board(env=dict(self.env, TMPDIR=str(self.repo)), exit=1)
+        # A bad inherited hint can be replaced even in read-only mode. Explicit scratch stays strict.
+        self.board(env=dict(self.env, TMPDIR=str(self.repo)))
+        bad = self.cli("doctor", env=dict(self.env, SOL_TMPDIR=str(self.repo)), exit=1)
         self.assertEqual(bad["error"]["code"], "unsafe_tmpdir")
         self.cli("track", "example", exit=2)
         self.assertEqual(list(self.repo.iterdir()), [])
+
+    def test_storage_failure_and_pinned_registration(self):
+        state = self.root / "state"
+        state.write_text("preserve")
+        env = dict(self.env, SOL_STATE_DIR=str(state))
+        for action in ("doctor", "enable"):
+            failed = self.cli(action, "--bin", self.sol, env=env, exit=1)
+            self.assertEqual(failed["error"]["code"], "storage_error")
+        self.assertEqual(state.read_text(), "preserve")
+        self.cli("list", exit=1)
+        state.rename(self.root / "saved")
+        enabled = self.cli("enable", "--bin", self.sol, env=env)
+        self.assertEqual(enabled["runtime"]["sol_probe"], "unsupported")
+        self.assertEqual(enabled["runtime"]["sandbox"], "untested")
+        isolated = dict(HOME=self.env["HOME"], CODEX_HOME=self.env["CODEX_HOME"], PATH=".:")
+        self.assertEqual(self.cli("list", env=isolated)["data"]["total"], 0)
+        changed = dict(env, SOL_STATE_DIR=str(self.root / "replacement"))
+        self.assertEqual(self.cli("list", env=changed, exit=1)["error"]["code"], "state_changed")
+        self.assertFalse((self.root / "replacement").exists())
+        marker, = (self.config / "sol-bridge").glob("*.json")
+        marker.chmod(0o400)
+        self.assertEqual(self.cli("doctor", env=env, exit=1)["error"]["code"], "registration_read_only")
+        self.cli("list", env=env)
+        marker.chmod(0o600)
+        state.rename(self.root / "disconnected")
+        self.assertEqual(self.cli("list", env=env, exit=1)["error"]["code"], "state_changed")
+        self.cli("disable")
+        self.assertFalse(state.exists())
+
+    def test_no_relative_home_or_child_interpreter_from_project(self):
+        self.cli("enable", "--bin", self.sol, env=dict(self.env, CODEX_HOME="."), exit=1)
+        path = self.repo / "python3"
+        path.write_text("#!/bin/sh\ntouch invoked\n")
+        path.chmod(0o700)
+        env = dict(self.env, PATH=str(self.repo) + ":.")
+        refused = self.cli("doctor", "--bin", self.sol, env=env, exit=1)
+        self.assertEqual(refused["error"]["code"], "python_unavailable")
+        self.assertFalse((self.repo / "invoked").exists())
+
+    def test_status_rechecks_once_and_never_replays_a_write(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from protocol import Client, Stop
+        client = object.__new__(Client)
+        calls = []
+
+        def busy(action, case, *args, **options):
+            calls.append(action)
+            raise Stop("storage_error")
+
+        client._call = busy
+        for action in ("status", "create", "run", "verify", "study"):
+            with self.assertRaises(Stop):
+                client.call(action, "case-a")
+        self.assertEqual(calls, ["status", "status", "create", "run", "verify", "study"])
+
+    def test_dedicated_scratch_does_not_block_a_status_read_when_disconnected(self):
+        scratch = self.root / "dedicated"
+        scratch.mkdir(mode=0o700)
+        env = dict(self.env, SOL_TMPDIR=str(scratch))
+        self.cli("enable", "--bin", self.sol, env=env)
+        scratch.rename(self.root / "offline")
+        self.assertEqual(self.cli("list")["data"]["total"], 0)
+        self.assertEqual(self.cli("doctor", exit=1)["error"]["code"], "unsafe_tmpdir")
+        self.assertEqual(self.cli("create", "--goal", "case", exit=1)["error"]["code"], "unsafe_tmpdir")
+        self.assertFalse(scratch.exists())
 
     def test_protocol_errors_no_activation(self):
         valid = json.dumps(CAPS)

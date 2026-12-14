@@ -85,6 +85,53 @@ def git(client, cwd, *args, patch=b""):
     return out
 
 
+def verification(client):
+    """Only a user-selected outer harness may supply the full check. Never search ancestors."""
+    base, name, marker = client.root, VERIFY, None
+    if "harness_root" in client.config:
+        base = Path(client.config["harness_root"])
+        code = "invalid_harness_root"
+        require(base.is_absolute() and base.is_dir() and base.resolve() == base
+                and not base.is_relative_to(client.root), code, 4)
+        definition = base / ".codex-harness-profile"
+        require(definition.is_file() and not definition.is_symlink(), code, 4)
+        marker = regular(definition, 4096, code)
+        fields = {}
+        for line in marker.decode().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            key, sep, value = line.partition("=")
+            key = key.strip()
+            require(sep and key in ("profile", "project_rel") and key not in fields, code, 4)
+            fields[key] = value.strip()
+        profile = fields.get("profile", "standard")
+        require(profile in ("standard", "legacy") and fields.get("project_rel"), code, 4)
+        relative = Path(fields["project_rel"])
+        require(not relative.is_absolute(), code, 4)
+        mapped = base
+        for part in relative.parts:
+            if part == "..":
+                require(base.is_relative_to(mapped) and mapped.parent != mapped, code, 4)
+                mapped = mapped.parent
+            else:
+                mapped /= part
+        require(mapped == client.root and (mapped / ".git").exists(), code, 4)
+        top = git(client, mapped, "rev-parse", "--show-toplevel")
+        require(top.removesuffix(b"\n") == os.fsencode(mapped), code, 4)
+        name = "verify.sh" if profile == "legacy" else VERIFY
+    script = base / name
+    require(script.is_file() and os.access(script, os.X_OK) and script.resolve() == script,
+            "full_check_required", 4)
+    body = sha(regular(script, 1048576))
+    require(body not in EMPTY_CHECKS, "full_check_required", 4)
+    binding = dict(command=[name, "--full"], script_sha256=body)
+    if marker is not None:
+        meta = base.stat()
+        binding["harness_sha256"] = digest([str(base), meta.st_dev, meta.st_ino, sha(marker)])
+    return base, script, binding
+
+
 def edit_path(root, name):
     require(name and not any(not part or part.startswith(".") for part in name.split("/"))
             and "\\" not in name and Path(name).name.lower() not in ("agents.md", "agents.override.md"),
@@ -115,7 +162,10 @@ def project_paths(client, *, passive):
             for entry in files + [d for d in dirs if (Path(folder) / d).is_symlink()]:
                 paths.add(str((Path(folder) / entry).relative_to(root)))
             require(len(paths) <= 50000, "snapshot_limit", 4)
-    paths.add(VERIFY)
+    if "harness_root" in client.config:
+        state["harness"] = verification(client)[2]
+    else:
+        paths.add(VERIFY)
     return state, paths
 
 
@@ -242,19 +292,16 @@ def apply(client, path, case, opts, consent):
     checks = client.call("checks", case, "--run", opts["run"])
     for response in (plan, checks):
         current(response, case, opts, doc)
-    client.guard([VERIFY, *data["changed"], *plan["data"]["files"]], task=plan["data"]["task"])
+    base, script, binding = verification(client)
+    client.guard([binding["command"][0], *data["changed"], *plan["data"]["files"]], task=plan["data"]["task"])
     inspected = evidence(client, doc, plan["data"], checks["data"])
     patch = patch_bytes(client, doc, reviewed=True)
     client.guard(fields=patch.decode("utf-8"))
     expected = simulate(client, plan["data"]["task"], data["changed"], patch)
-    script = client.root / VERIFY
-    require(script.is_file() and os.access(script, os.X_OK) and script.resolve() == script
-            and sha(regular(script, 1048576)) not in EMPTY_CHECKS,
-            "full_check_required", 4)
     target = {k: doc[k] for k in BOUND}
     target.update(action="apply", patch_sha256=sha(patch), changed=data["changed"], **inspected,
                   project_sha256=snapshot(client, expected), task_sha256=digest(plan["data"]["task"]),
-                  command=[VERIFY, "--full"], script_sha256=sha(regular(script, 1048576)), timeout=client.timeout)
+                  **binding, timeout=client.timeout)
     approval = {"required": True, "target": target, "digest": digest(target)}
     if "approval" not in opts:
         raise Stop("approval_required", 3, approval=approval, applied=False)
@@ -263,6 +310,7 @@ def apply(client, path, case, opts, consent):
     latest_doc = client.call("artifacts", case, "--run", opts["run"])
     current(latest_doc, case, opts, doc)
     require(latest_doc["data"] == data and patch_bytes(client, latest_doc, reviewed=True) == patch
+            and verification(client) == (base, script, binding)
             and snapshot(client, expected) == target["project_sha256"], "changed", 4)
     report = {k: doc[k] for k in BOUND}
     report.update(applied=False, project={"status": "not_run"}, approval_digest=human["digest"],
@@ -288,9 +336,10 @@ def apply(client, path, case, opts, consent):
                     os.fchmod(f.fileno(), mode)
                 require(os.path.samestat(dest.lstat(), meta) and stat.S_IMODE(dest.stat().st_mode) == mode,
                         "permissions_changed", 4)
-        require(sha(regular(script, 1048576)) == target["script_sha256"], "applied_files_changed", 4)
+        require(verification(client) == (base, script, binding), "applied_files_changed", 4)
         before = snapshot(client, expected)
-        rc, log = execute([str(script), "--full"], client.root, client.env, client.timeout, combined=True,
+        check_env = {k: v for k, v in client.env.items() if not k.startswith("SOL_")}
+        rc, log = execute([str(script), "--full"], base, check_env, client.timeout, combined=True,
                           action="project_check", stage="full")
         if rc == 0:
             progress["after"], ignored = passive_snapshot(client, expected)
