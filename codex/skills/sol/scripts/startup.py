@@ -188,10 +188,8 @@ def setup(action, opts, root, path):
         client.config["harness_root"] = str(outer)
     prepare = action == "enable" and not enabled
     runtime = diagnose(client, path, prepare=prepare, sandbox=opts.get("sandbox", False))
-    doc = client.call("list", None, "--limit", "100")
-    rows = doc["data"]["cases"]
-    require(all("error" not in row for row in rows), "storage_error")
-    runtime.update(cases_checked=len(rows), cases_total=doc["data"]["total"])
+    doc = client.readable_cases(100)
+    runtime.update(cases_checked=len(doc["data"]["cases"]), cases_total=doc["data"]["total"])
     identity = doc["project_id"]
     if prepare:
         client.state.mkdir(parents=True, exist_ok=True, mode=0o700)

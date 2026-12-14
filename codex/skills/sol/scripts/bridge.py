@@ -420,6 +420,7 @@ def main():
     if code and "next" not in result:
         hint = {
             "unsafe_config": "登録先と登録ファイルの所有者、リンクの有無、本人だけが使える権限を確認してください",
+            "environment": "入力の読み取り権限、接続と実行環境を確認してから状態を再照会してください",
             "storage_error": "案件保存先の接続、権限と使用中の案件を確認してから再照会してください",
             "state_changed": "登録した保存先の接続と SOL_STATE_DIR を確認してください。移行時は履歴を確認してから再登録します",
             "home_changed": "登録時の HOME と CODEX_HOME を確認してください",

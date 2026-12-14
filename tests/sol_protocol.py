@@ -36,6 +36,8 @@ if action == "capabilities":
     sys.exit(int((folder/"code").read_text()))
 reply = json.loads((folder/"base").read_bytes())
 reply.update(command=action, project_id="a"*64, data={"total":0, "cases":[]})
+if action == "list" and (folder/"list-error").exists():
+    reply["data"] = dict(total=1, cases=[dict(case_id="case-a", error=(folder/"list-error").read_text())])
 if (folder/"other").exists():
     reply["project_id"] = "b"*64
 if (folder/"missing-data").exists():
@@ -294,6 +296,19 @@ runpy.run_path(sys.argv[0], run_name="__main__")"""
         path.chmod(0o600)
         self.assertEqual(self.cli("list")["data"]["total"], 0)
         self.assertEqual(path.read_bytes(), original)
+
+    def test_input_errors_are_distinct_from_unavailable_case_storage(self):
+        self.cli("enable", "--bin", self.sol)
+        for error, expected in [("environment", "environment"), ("storage_error", "storage_error"),
+                                ("unknown", "storage_error")]:
+            (self.root / "list-error").write_text(error)
+            for args in (("doctor",), ("create", "--goal", "case")):
+                result = self.cli(*args, exit=1)
+                self.assertEqual(result["error"]["code"], expected)
+                self.assertIn("権限", result["next"])
+            self.assertNotIn("create", (self.root / "log").read_text().splitlines())
+        (self.root / "list-error").unlink()
+        self.assertEqual(self.cli("doctor")["runtime"]["cases_checked"], 0)
 
     def test_storage_failure_and_pinned_registration(self):
         state = self.root / "state"

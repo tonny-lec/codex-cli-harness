@@ -448,6 +448,13 @@ class Client:
         if batch:
             self.guard(fields="\n".join(batch))
 
+    def readable_cases(self, limit):
+        doc = self.call("list", None, "--limit", str(limit))
+        for row in doc["data"]["cases"]:
+            if "error" in row:
+                raise Stop("environment" if row["error"] == "environment" else "storage_error")
+        return doc
+
     def call(self, action, case=None, *args, **options):
         try:
             return self._call(action, case, *args, **options)
@@ -461,8 +468,7 @@ class Client:
         if action == "artifacts":
             require(self.env["SOL_TMPDIR"], "unsafe_tmpdir")
         if action == "create":
-            first = self.call("list", None, "--limit", "1")
-            require(all("error" not in row for row in first["data"]["cases"]), "storage_error")
+            self.readable_cases(1)
         command = [str(self.binary), "case", action, *([case] if case else []), *map(str, args),
                    "--repo", str(self.root), "--json"]
         seconds = self.timeout if action in EFFECTS and not preview else min(self.timeout, 30)
