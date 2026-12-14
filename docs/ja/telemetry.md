@@ -45,7 +45,7 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 
 読めなければ必要時に初期化します。Unix では本人用の保存先（700）で専用の一時ファイル（600）に書き込み、完成後に置き換えます。保存先に書き込めない場合や対象ファイルがリンクの場合は保存を中止します。SessionEnd で削除を試みますが、異常終了後に残る可能性があります。
 
-**原文**　[`mod.rs L637`](../../crates/codex-harness/src/hooks/mod.rs#L637) · [`mod.rs L694`](../../crates/codex-harness/src/hooks/mod.rs#L694) · [`session.rs L137`](../../crates/codex-harness/src/hooks/session.rs#L137)
+**原文**　[`mod.rs L637`](../../crates/codex-harness/src/hooks/mod.rs#L637) · [`mod.rs L694`](../../crates/codex-harness/src/hooks/mod.rs#L694) · [`session.rs L155`](../../crates/codex-harness/src/hooks/session.rs#L155)
 
 <a name="log"></a>
 
