@@ -109,6 +109,9 @@ def lease(path, action, client=None, case=None, files=None, independent=None):
         # An original-tree apply or disable excludes both. Reads never hold a lease.
         if action in ("apply", "disable"):
             require(take(fd, 0, 0), "jobs_busy", 4)
+        elif action == "track":
+            # Serialize revision checks and replacement, without occupying an execution slot.
+            require(take(fd, 0, 1), "jobs_busy", 4)
         elif action not in EFFECTS:
             require(take(fd, 0, 1, shared=True), "jobs_busy", 4)
         elif files is None:

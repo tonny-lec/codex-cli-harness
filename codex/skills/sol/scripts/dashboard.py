@@ -3,7 +3,7 @@ from collections import Counter
 
 from acceptance import BOUND, receipt
 from budget import retry_remaining, usage
-from protocol import Stop, decode, ident, is_hash, regular, require
+from protocol import Stop, count, decode, digest, ident, is_hash, regular, require
 
 STAGES = {"study": "調査", "compare": "比較", "run": "実装", "review": "レビュー", "verify": "検査"}
 LABELS = {"running": "実行中", "succeeded": "完了", "failed": "失敗", "interrupted": "中断",
@@ -22,24 +22,34 @@ def short(value, length=140):
     return clean if len(clean) <= length else clean[:length] + "…"
 
 
-def project_record(path, project, case, run):
+def read_receipt(path, project, case, run):
     """An application receipt is historical evidence, never a current verification."""
     if not run:
-        return {"status": "not_recorded"}
+        return None
     file = receipt(path, case, run)
     if not file.exists() and not file.is_symlink():
-        return {"status": "not_recorded"}
+        return None
+    row = decode(regular(file, 16384))
+    if "progress" in row or "checksum" in row:
+        require(row.pop("checksum", None) == digest(row))
+    check = row["project"]
+    require((row["project_id"], row["case_id"], row["run_id"]) == (project, case, run)
+            and is_hash(row["approval_digest"]) and is_hash(row["candidate_sha256"])
+            and is_hash(row["patch_sha256"]) and row["applied"] is True
+            and isinstance(row["ended_at"], str)
+            and check["status"] in ("passed", "failed", "timeout", "interrupted", "unknown", "not_run", "changed"))
+    if check["status"] == "passed":
+        require(row["outcome"] == "succeeded" and check["exit"] == 0 and check["changed"] is False
+                and is_hash(check["snapshot"]))
+    return row
+
+
+def project_record(path, project, case, run):
     try:
-        row = decode(regular(file, 16384))
+        row = read_receipt(path, project, case, run)
+        if row is None:
+            return {"status": "not_recorded"}
         check = row["project"]
-        require((row["project_id"], row["case_id"], row["run_id"]) == (project, case, run)
-                and is_hash(row["approval_digest"]) and is_hash(row["candidate_sha256"])
-                and is_hash(row["patch_sha256"]) and row["applied"] is True
-                and isinstance(row["ended_at"], str)
-                and check["status"] in ("passed", "failed", "timeout", "interrupted", "unknown", "not_run", "changed"))
-        if check["status"] == "passed":
-            require(row["outcome"] == "succeeded" and check["exit"] == 0 and check["changed"] is False
-                    and is_hash(check["snapshot"]))
         return dict(status=check["status"], applied=True, historical=True, ended_at=short(row["ended_at"], 40),
                     candidate=row["candidate_sha256"], patch=row["patch_sha256"])
     except (Stop, OSError, ValueError, TypeError, KeyError):
@@ -210,6 +220,9 @@ def dashboard(client, path, case, resume):
                 approval_required=state["approval"]["required"],
                 project=project_record(path, client.project, case, state["run_id"]),
                 verification={k: v for k, v in state["verification"].items() if k != "project"})
+    op = state["operation"]
+    if op and op["action"] == "review":
+        view["operation"].update({k: op.get(k) for k in ("findings", "unchecked_count", "omitted")})
     if resume:
         view["details"] = details(client, state)
         op = view["operation"]
@@ -275,3 +288,35 @@ def render(view):
         out.append("承認要  実行前に対象を下見し、人の許可範囲と照合")
     out.append("次の操作  " + view["next"])
     return "\n".join(out)
+
+
+def compact(view, as_json):
+    """One case, using only the existing status read. Never infer request completion."""
+    v, op = view["verification"], view["operation"]
+    data = {k: view[k] for k in ("revision", "status", "input_state", "open_count", "approval_required")}
+    data.update(project=view["project"]["status"], verification=v["status"], scope=v["scope"],
+                failed=v["failed"], manual=v["manual_count"])
+    if op:
+        data["operation"] = {k: op[k] for k in ("action", "status", "current", "reason",
+                                               "findings", "unchecked_count", "omitted") if k in op}
+    if as_json:
+        return data
+    parts = [f"版{view['revision']} {LABELS[view['status']]}"]
+    if op:
+        prefix = {True: "", False: "過去", None: "未照合"}[op["current"]]
+        parts.append(prefix + STAGES[op["action"]] + LABELS[op["status"]])
+    scope = "候補" if v["scope"] == "candidate" else "変更前"
+    parts.append(scope + LABELS[v["status"]])
+    if op and op["action"] == "review" and op["current"]:
+        for label, key in (("指摘", "findings"), ("未確認", "unchecked_count"), ("除外", "omitted")):
+            if op[key] != 0:
+                parts.append(label + (str(op[key]) if count(op[key]) else "不明"))
+    elif view["status"] == "checked":
+        parts.append("レビュー未照合")
+    if data["approval_required"]:
+        parts.append("承認要")
+    if v["manual_count"] or view["open_count"]:
+        parts.append(f"手動{v['manual_count']} 未解決{view['open_count']}")
+    if data["project"] != "not_recorded":
+        parts.append("適用時" + LABELS[data["project"]])
+    return "｜".join(parts)

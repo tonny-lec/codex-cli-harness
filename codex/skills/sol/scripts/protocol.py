@@ -104,13 +104,20 @@ def worker():
             any((p / ".sol-worker").is_file() for p in (Path.cwd(), *Path.cwd().parents)))
 
 
-def environment(root, state):
+def environment(root, state, *, read_only=False):
     # Keep Codex home (including its restrictions) but no forwarded Git context or credentials.
     keys = ("HOME", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "LANG", "LC_ALL",
             "LC_CTYPE", "USER", "LOGNAME", "SHELL", "CODEX_HARNESS_NO_TELEMETRY")
     env = {k: os.environ[k] for k in keys if k in os.environ}
     bins = [p for p in os.get_exec_path() if os.path.isabs(p) and not Path(p).resolve().is_relative_to(root)]
-    tmp = Path(tempfile.gettempdir()).resolve()
+    # gettempdir probes for write access, even on a pure status query. A read-only
+    # Codex sandbox can read the registered records without creating scratch files.
+    if read_only:
+        tmp = Path(os.getenv("TMPDIR") or os.getenv("TEMP") or os.getenv("TMP") or "/tmp")
+        require(tmp.is_absolute() and tmp.is_dir(), "unsafe_tmpdir")
+        tmp = tmp.resolve()
+    else:
+        tmp = Path(tempfile.gettempdir()).resolve()
     require(not tmp.is_relative_to(root) and not any((p / ".git").exists() for p in (tmp, *tmp.parents)),
             "unsafe_tmpdir")
     env.update(PATH=os.pathsep.join(bins), SOL_STATE_DIR=str(state), TMPDIR=str(tmp),
@@ -270,9 +277,9 @@ def validate(doc, action, status, project=None, case=None):
 
 
 class Client:
-    def __init__(self, binary, root, state, project=None, timeout=900):
+    def __init__(self, binary, root, state, project=None, timeout=900, *, read_only=False):
         self.root, self.state, self.project, self.timeout = root, state, project, timeout
-        self.env = environment(root, state)
+        self.env = environment(root, state, read_only=read_only)
         self.binary = Path(binary)
         require(self.binary.is_absolute() and self.binary.is_file() and os.access(self.binary, os.X_OK)
                 and self.binary.resolve() == self.binary and not self.binary.is_relative_to(root), "sol_unavailable")

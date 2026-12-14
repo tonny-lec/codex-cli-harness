@@ -230,8 +230,9 @@ def test(root, binary):
     assert "Sol" in call(sys.executable, "-I", "-B", bridge, "--help")
     project = root/"project"
     call("git", "init", "-b", "feat/demo", project)
-    def sol(*args, expect=0):
-        return json.loads(run(sys.executable, "-I", "-B", bridge, *args, env=env, cwd=project, expect=expect))
+    def sol(*args, expect=0, data=""):
+        return json.loads(run(sys.executable, "-I", "-B", bridge, *args, env=env, cwd=project, expect=expect,
+                              data=data))
     assert sol("doctor", "--bin", root/"no-sol", expect=1)["error"]["code"] == "sol_unavailable"
     (project/"go.mod").write_text("module example.com/demo\n")
     assert "go test ./..." in run(runner, "suggest", env=env, cwd=project)
@@ -249,6 +250,12 @@ def test(root, binary):
     assert not sol("doctor", "--bin", stub)["enabled"]
     assert sol("enable", "--bin", stub)["enabled"]
     assert sol("list")["data"]["total"] == 0
+    assert (bridge.parent.parent/"references/progress.md").is_file()
+    assert sol("works")["works"] == []
+    plan = dict(goal="fixture", steps=[dict(id="a", name="確認", check="テスト")])
+    assert sol("track", "demo", "--revision", "0", data=json.dumps(plan))["revision"] == 1
+    assert sol("dashboard", "demo", "--work", "--json")["counts"] == {"ready": 1}
+    assert not (project/"sol-bridge").exists()
     start = run(runner, "hook", "session-start", env=env, cwd=project,
                 data=json.dumps(dict(session_id="initial", cwd=str(project), source="startup")))
     assert "$harness:sol" in json.loads(start)["hookSpecificOutput"]["additionalContext"]
@@ -257,6 +264,7 @@ def test(root, binary):
     assert combined["hooks"]["pre_tool_blocks"] == 1 and combined["hooks"]["by_role"]["sol_parent"] == 1
     assert combined["sol"]["cases_active"] == 0
     assert not sol("disable")["enabled"]
+    assert sol("works", expect=1)["error"]["code"] == "not_enabled"
     assert not (config/"harness-policy.toml").exists()
     assert not (config/"telemetry").exists()
     policy = config/"harness-plugin/harness-policy.toml"

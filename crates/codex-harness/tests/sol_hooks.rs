@@ -95,6 +95,8 @@ fn only_enabled_parent_gets_routing_and_both_keep_all_protections() {
         .as_str()
         .unwrap();
     assert!(msg.contains("$sol") && !msg.contains("MUST_NOT_APPEAR"));
+    assert!(msg.contains("progress") && msg.contains("resume"));
+    assert!(msg.len() < 318, "keep routing shorter than Phase 6");
     for pair in [
         ("SOL_ROLE", "worker"),
         ("SOL_DEPTH", "1"),

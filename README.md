@@ -32,7 +32,9 @@ codex plugin add harness@codex-cli-harness
 
 親は要件、進捗、承認を管理し、Sol が選択した入力で調査します。実装・レビュー・原本への適用は個別に判断します。最初は直列で、モデルを使う前に送信対象と上限を確認します。
 
-[進捗と再開](docs/ja/sol.md#dashboard) · [候補の受け入れ](docs/ja/sol.md#accept) · [試行枠と並列調査](docs/ja/sol.md#limits) · [集計](docs/ja/telemetry.md#sol-reflection) · [実測と限界](docs/ja/sol-evaluation.md#measure) · [解除](docs/ja/sol.md#remove)
+複数工程の開発では、親が最初に担当と完了条件を整理します。「今どこまで進んだ？」「昨日の失敗から続けて」と依頼できます。別端末の [工程ダッシュボード](docs/ja/sol.md#work) はモデルを呼ばずに表示します。利用例と[表示量の比較](docs/ja/sol-evaluation.md#phase7)も確認できます。
+
+[案件の進捗と再開](docs/ja/sol.md#dashboard) · [候補の受け入れ](docs/ja/sol.md#accept) · [試行枠と並列調査](docs/ja/sol.md#limits) · [集計](docs/ja/telemetry.md#sol-reflection) · [実測と限界](docs/ja/sol-evaluation.md#measure) · [解除](docs/ja/sol.md#remove)
 
 ## 何が変わるか
 

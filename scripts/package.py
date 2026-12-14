@@ -17,9 +17,9 @@ REPO = "tonny-lec/codex-cli-harness"
 URL = f"https://github.com/{REPO}"
 TARGETS = ("darwin-arm64", "darwin-x86_64", "linux-arm64", "linux-x86_64")
 NOTICES = ("LICENSE", "THIRD_PARTY_NOTICES.txt")
-SOL_FILES = ("SKILL.md", "references/operations.md", "scripts/bridge.py",
+SOL_FILES = ("SKILL.md", "references/operations.md", "references/progress.md", "scripts/bridge.py",
              "scripts/protocol.py", "scripts/acceptance.py", "scripts/dashboard.py", "scripts/reflection.py",
-             "scripts/budget.py")
+             "scripts/budget.py", "scripts/progress.py")
 
 
 def dump(value):

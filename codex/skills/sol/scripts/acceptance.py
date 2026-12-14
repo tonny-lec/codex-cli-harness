@@ -85,14 +85,27 @@ def git(client, cwd, *args, patch=b""):
     return out
 
 
-def snapshot(client, extra=()):
-    """Hash the check and edits. Use metadata only for unrelated files, which may be protected."""
+def edit_path(root, name):
+    require(name and not any(not part or part.startswith(".") for part in name.split("/"))
+            and "\\" not in name and Path(name).name.lower() not in ("agents.md", "agents.override.md"),
+            "unsafe_edit", 4)
+    source = root / name
+    require(source.resolve() == source and not any((d / ".git").exists()
+            for d in source.parents if d != root and d.is_relative_to(root)), "unsafe_edit", 4)
+    return source
+
+
+def project_paths(client, *, passive):
+    """Use the same Git enumeration for all links in the verification chain."""
     root = client.root
     state = {}
     if (root / ".git").exists():
-        state["index"] = sha(git(client, root, "ls-files", "-sz"))
-        state["head"] = sha(git(client, root, "status", "--porcelain=v2", "--branch", "-uno", "-z"))
-        names = git(client, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        # A dashboard must never invoke a checkout's clean filters or fsmonitor.
+        flags = ("-c", "core.fsmonitor=false") if passive else ()
+        state["index"] = sha(git(client, root, *flags, "ls-files", "-sz"))
+        if not passive:
+            state["head"] = sha(git(client, root, "status", "--porcelain=v2", "--branch", "-uno", "-z"))
+        names = git(client, root, *flags, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
         paths = {os.fsdecode(n) for n in names.split(b"\0") if n}
     else:
         paths = set()
@@ -102,7 +115,12 @@ def snapshot(client, extra=()):
             for entry in files + [d for d in dirs if (Path(folder) / d).is_symlink()]:
                 paths.add(str((Path(folder) / entry).relative_to(root)))
             require(len(paths) <= 50000, "snapshot_limit", 4)
-    paths.update([VERIFY, *extra])
+    paths.add(VERIFY)
+    return state, paths
+
+
+def file_state(root, paths, content=()):
+    """Use metadata only for unrelated files, which may be protected."""
     require(len(paths) <= 50000, "snapshot_limit", 4)
     files = {}
     for name in sorted(paths):
@@ -113,9 +131,29 @@ def snapshot(client, extra=()):
             files[name] = None
             continue
         files[name] = [info.st_mode, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
-        if name == VERIFY or name in extra:
+        if name == VERIFY or name in content:
             files[name].append(sha(regular(path, 4194304)))
-    return digest([state, files])
+    return files
+
+
+def snapshot(client, extra):
+    state, paths = project_paths(client, passive=False)
+    return digest([state, file_state(client.root, paths.union(extra), extra)])
+
+
+def ignored_stamp(client, names):
+    require(strings(names) and names and names == sorted(set(names)), "invalid_receipt")
+    client.guard(names, fields=names)
+    for name in names:
+        edit_path(client.root, name)
+    return digest(file_state(client.root, names))
+
+
+def passive_snapshot(client, expected=()):
+    # Keep the shared tree comparable across applications with different edit
+    # sets. Check explicit edits absent from Git's listing separately.
+    state, paths = project_paths(client, passive=True)
+    return digest([state, file_state(client.root, paths)]), sorted(set(expected) - paths)
 
 
 def patch_bytes(client, doc, *, reviewed):
@@ -151,12 +189,7 @@ def simulate(client, task, changed, patch):
         trial = Path(tmp)
         before, modes = {}, {}
         for name in changed:
-            require(name and not any(not part or part.startswith(".") for part in name.split("/"))
-                    and "\\" not in name and Path(name).name.lower() not in ("agents.md", "agents.override.md"),
-                    "unsafe_edit", 4)
-            source = root / name
-            require(source.resolve() == source and not any((d / ".git").exists()
-                    for d in source.parents if d != root and d.is_relative_to(root)), "unsafe_edit", 4)
+            source = edit_path(root, name)
             if source.exists():
                 require(source.stat().st_nlink == 1 and name in task["include"], "unsafe_edit", 4)
                 modes[name] = stat.S_IMODE(source.stat().st_mode)
@@ -235,6 +268,9 @@ def apply(client, path, case, opts, consent):
     report.update(applied=False, project={"status": "not_run"}, approval_digest=human["digest"],
                   reference=human["reference"], resolution=human.get("resolution"), patch_sha256=sha(patch),
                   started_at=datetime.now(timezone.utc).isoformat())
+    # Link applications without storing patch content or an inventory of project files.
+    start, _ = passive_snapshot(client)
+    progress = report["progress"] = dict(before=start, **inspected)
     with output.open("x") as f:
         json.dump(report, f)
     git(client, client.root, "apply", "--whitespace=error-all", "-", patch=patch)
@@ -255,6 +291,10 @@ def apply(client, path, case, opts, consent):
         require(sha(regular(script, 1048576)) == target["script_sha256"], "applied_files_changed", 4)
         before = snapshot(client, expected)
         rc, log = execute([str(script), "--full"], client.root, client.env, client.timeout, combined=True)
+        if rc == 0:
+            progress["after"], ignored = passive_snapshot(client, expected)
+            if ignored:
+                progress.update(ignored=ignored, ignored_sha256=ignored_stamp(client, ignored))
         after = snapshot(client, expected)
         unset = rc == 78 and b"CODEX_VERIFY_UNCONFIGURED" in log
         state = "not_run" if unset else "failed" if rc else "passed" if before == after else "changed"
@@ -264,10 +304,13 @@ def apply(client, path, case, opts, consent):
         code = exc.status if isinstance(exc, Stop) else 130 if isinstance(exc, KeyboardInterrupt) else 1
         report["project"] = {"status": {124: "timeout", 130: "interrupted"}.get(code, "unknown")}
     report.update(ended_at=datetime.now(timezone.utc).isoformat(), outcome="succeeded" if not code else "incomplete")
+    report["checksum"] = digest(report)
     try:
         record(output, report)
     except OSError as exc:
         raise Stop("receipt_failed", 1, applied=True, project=report["project"]) from exc
+    # Keep new integrity metadata local, outside the parent's apply response.
+    del report["progress"], report["checksum"]
     if code:
         raise Stop("project_check_" + report["project"]["status"], code, **report)
     return report
