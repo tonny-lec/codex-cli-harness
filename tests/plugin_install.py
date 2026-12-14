@@ -301,6 +301,30 @@ def test(root, binary):
     assert combined["sol"]["cases_active"] == 0
     assert not sol("disable")["enabled"]
     assert sol("works", expect=1)["error"]["code"] == "not_enabled"
+    isolated = root/"fresh config"
+    private = root/"private registration"
+    private.mkdir(mode=0o700)
+    env.update(CODEX_HOME=str(isolated), SOL_BRIDGE_DIR=str(private))
+    assert not sol("doctor", "--read-only")["enabled"]
+    assert not isolated.exists()
+    external = sol("enable", "--bin", stub)
+    assert external["runtime"]["installation"] == "plugin"
+    assert external["runtime"]["registration_source"] == "explicit"
+    assert sol("doctor", "--read-only")["enabled"]
+    # Even before the first hook has left state or telemetry, do not reset a lost policy.
+    external_policy = isolated/"harness-plugin/harness-policy.toml"
+    saved = external_policy.rename(isolated/"saved-policy")
+    assert sol("list", expect=1)["error"]["code"] == "guard_unavailable"
+    call(runner, "telemetry", "summary", "--json", expect=2)
+    assert not external_policy.exists()
+    saved.rename(external_policy)
+    start = run(runner, "hook", "session-start", env=env, cwd=project,
+                data=json.dumps(dict(session_id="external", cwd=str(project), source="startup")))
+    assert "$harness:sol" in json.loads(start)["hookSpecificOutput"]["additionalContext"]
+    assert sol("list")["data"]["total"] == 0
+    assert not sol("disable")["enabled"]
+    del env["SOL_BRIDGE_DIR"]
+    env["CODEX_HOME"] = str(config)
     assert not (config/"harness-policy.toml").exists()
     assert not (config/"telemetry").exists()
     policy = config/"harness-plugin/harness-policy.toml"

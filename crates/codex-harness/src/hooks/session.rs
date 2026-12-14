@@ -22,19 +22,37 @@ pub(super) fn sol_worker(input: &HookInput) -> bool {
 #[cfg(unix)]
 pub(super) fn sol_enabled(input: &HookInput, home: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let dir = home.join("sol-bridge");
-    if !dir.is_dir() || dir.is_symlink() {
-        return false;
-    }
-    let Ok(meta) = input.cwd.metadata() else {
+    let (Ok(cwd), Ok(home)) = (input.cwd.canonicalize(), home.canonicalize()) else {
         return false;
     };
-    let marker = dir.join(format!("{}-{}.json", meta.dev(), meta.ino()));
-    if marker.is_symlink()
-        || !marker
-            .metadata()
-            .is_ok_and(|info| info.is_file() && info.len() <= 8192)
+    let dir = std::env::var_os("SOL_BRIDGE_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join("sol-bridge"));
+    if !dir.is_absolute() || dir.is_symlink() || dir.starts_with(&cwd) || home.starts_with(&cwd) {
+        return false;
+    }
+    let (Ok(dir), Ok(owner), Ok(meta)) = (dir.canonicalize(), home.metadata(), cwd.metadata())
+    else {
+        return false;
+    };
+    if dir.starts_with(&cwd)
+        || !dir.metadata().is_ok_and(|info| {
+            info.is_dir() && info.uid() == owner.uid() && info.mode() & 0o077 == 0
+        })
+        || dir.ancestors().any(|p| {
+            !matches!(p.join(".git").symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        })
     {
+        return false;
+    }
+    let marker = dir.join(format!("{}-{}.json", meta.dev(), meta.ino()));
+    if !marker.symlink_metadata().is_ok_and(|info| {
+        info.is_file()
+            && info.len() <= 8192
+            && info.uid() == owner.uid()
+            && info.nlink() == 1
+            && info.mode() & 0o077 == 0
+    }) {
         return false;
     }
     let Some(config) = std::fs::read(&marker)
@@ -43,15 +61,15 @@ pub(super) fn sol_enabled(input: &HookInput, home: &Path) -> bool {
     else {
         return false;
     };
-    // Old v1 registrations lack the canonical root. New ones also detect a renamed project.
-    config.get("root").is_none_or(|value| {
-        value.as_str().is_some_and(|bound| {
-            input
-                .cwd
-                .canonicalize()
-                .is_ok_and(|cwd| cwd == Path::new(bound))
-        })
-    })
+    // Old v1 registrations lack bindings. The bridge checks project and store identity before use.
+    let matches_path = |key: &str, path: &Path| {
+        config
+            .get(key)
+            .is_none_or(|value| value.as_str().is_some_and(|bound| path == Path::new(bound)))
+    };
+    config.get("version").and_then(|v| v.as_u64()) == Some(1)
+        && matches_path("root", &cwd)
+        && matches_path("codex_home", &home)
 }
 
 #[cfg(not(unix))]
