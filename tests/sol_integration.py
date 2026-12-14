@@ -1,0 +1,958 @@
+#!/usr/bin/env python3
+"""Run against a separately obtained Sol v1 CLI. No account, installation or model needed."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+BRIDGE = ROOT / "codex/skills/sol/scripts/bridge.py"
+HARNESS = Path(os.environ.get("CODEX_HARNESS_BIN", ROOT / "target/debug/codex-harness")).resolve()
+SOURCE = "def amount(n):\n    return n or 8\n"
+FIX = "def amount(n):\n    return 8 if n is None else n\n"
+TASK = {
+    "goal": "0 を保持する",
+    "constraints": ["未指定の既定値を保つ"],
+    "include": ["amount.py", "check.py"],
+    "edit": ["amount.py"],
+    "required": ["amount.py"],
+    "checks": [
+        {"id": "zero", "argv": ["python3", "-B", "check.py", "zero"],
+         "red": "ZERO_BAD", "proof": "ZERO_OK", "match": "line", "covers": ["0 を保持する"]},
+        {"id": "control", "argv": ["python3", "-B", "check.py", "normal"],
+         "proof": "DEFAULT_OK", "covers": ["未指定の既定値を保つ"]},
+        {"id": "type", "argv": ["python3", "-B", "independent.py"], "post": True,
+         "holdout": ["independent.py"], "proof": "TYPE_OK"},
+    ]
+}
+# A process boundary, not a Sol double. Real checks, Git, public Sol and parent all run.
+CODEX = r'''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+base = Path(__file__).parent
+assert os.getenv("SOL_ROLE") == "worker" and os.getenv("SOL_DEPTH") == "1"
+assert os.getenv("SOL_PARENT_RUN_ID")
+assert "GIT_DIR" not in os.environ and "CLOUD_PASSWORD" not in os.environ
+if args[0] == "sandbox":
+    assert args[1:4] == ["-P", ":workspace", "--"]
+    os.execvp(args[4], args[4:])
+assert args[0] == "exec" and "--ephemeral" in args and "resume" not in args
+assert "memories.use_memories=false" in args and "memories.generate_memories=false" in args
+mode = args[args.index("-s")+1]
+kind = Path(args[args.index("--output-schema")+1]).name.split(".")[0]
+assert mode == ("workspace-write" if kind == "response" else "read-only")
+prompt = sys.stdin.read()
+assert "independent.py" not in prompt and not Path("independent.py").exists()
+if kind in ("response","review"):
+    assert "FALSE_LEAD" not in prompt
+if kind == "review":
+    assert "BUILDER_CLAIM" not in prompt
+with (base / "calls").open("a") as f:
+    print(kind, os.getpid(), file=f)
+if (base / "waiting").exists():
+    if (base / "alive").exists():
+        alive = (base / "alive").open("wb", buffering=0)
+        alive.write(b"1")
+    with open(base / "waiting", "wb", buffering=0) as ready:
+        ready.write(b"1")
+    with open(base / "release", "rb", buffering=0) as gate:
+        assert gate.read(1) == b"1"
+if (base / "hook").exists():
+    import subprocess
+    command = (base / "hook").read_text()
+    for event, data, rc in [
+        ("session-start", {"source": "startup"}, 0),
+        ("user-prompt-submit", {"prompt": "sk-" + "Z" * 30}, 2),
+        ("pre-tool-use", {"tool_name": "Bash", "tool_input": {"command": "git add -A"}}, 2),
+        ("permission-request", {"tool_name": "Bash", "tool_input": {"command": "git status"}}, 0),
+        ("post-tool-use", {"tool_name": "Bash", "tool_input": {"command": "git status"}}, 0),
+        ("stop", {"stop_hook_active": False}, 0),
+        ("session-end", {"reason": "other"}, 0),
+    ]:
+        request = dict(data, session_id="test-child", cwd=str(Path.cwd()))
+        hook = subprocess.run([command, "hook", event], text=True, capture_output=True,
+                              input=json.dumps(request), timeout=10)
+        assert hook.returncode == rc and "Sol parent" not in hook.stdout
+    (base / "hook-complete").touch()
+print("model: gpt-6.2-sol\nprovider: openai\nreasoning effort: medium\nsandbox: "+mode, file=sys.stderr)
+print("tokens used\n100", file=sys.stderr)
+if (base / "fail").exists() or ((base / "one-failure").exists() and Path("alt.py").exists()):
+    sys.exit(1)
+if kind == "inquiry":
+    if (base / "workload").exists():
+        import time
+        start = time.monotonic_ns()
+        n = 7000000
+        assert sum(x*x for x in range(n)) == (n-1)*n*(2*n-1)//6
+        with (base / "spans").open("a") as out:
+            print(start, time.monotonic_ns(), file=out)
+    name = "amount.py" if Path("amount.py").exists() else "alt.py"
+    body = dict(answer="survey", cards=[
+        dict(kind="finding", path=name, quote="return n or 8", text="0 is false"),
+        dict(kind="hypothesis", path="", quote="", text="FALSE_LEAD")], edits=[name])
+    if (base / "open-question").exists():
+        body["cards"].append(dict(kind="open", path="", quote="", text="未確認の例"))
+elif kind == "compare":
+    body = dict(answer="compare", options=[
+        dict(text=action, action=action, benefit="b", cost="c", constraints="d", risk="r", impact="i")
+        for action in ("no_change","change")])
+elif kind == "response":
+    changed = "    return 8 if n is None else n"
+    if (base / "wrong").exists():
+        changed = "    return 8 if n is None else float(n)"
+    if (base / "large").exists():
+        changed += "\n# " + "A" * 13500
+    if (base / "sensitive").exists():
+        changed += "\n# sk-" + "Z" * 30
+    Path("amount.py").write_text("def amount(n):\n"+changed+"\n")
+    body = dict(state="candidate",summary="BUILDER_CLAIM")
+else:
+    assert kind == "review"
+    body = dict(answer="independent", findings=[], unchecked=[])
+    if (base / "doubt").exists():
+        body["unchecked"] = ["manual"]
+print(json.dumps(body))
+'''
+
+
+def fingerprint(root):
+    return {p.relative_to(root): hashlib.sha256(p.read_bytes()).digest()
+            for p in root.rglob("*") if p.is_file()}
+
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="sol-parent-")
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name).resolve()
+        self.repo = base / "日本語 project"
+        self.home = base / "user"
+        self.tools = base / "tools"
+        self.state = base / "state"
+        for folder in [self.repo, self.tools, self.home / ".codex"]:
+            folder.mkdir(parents=True)
+        self.env = dict(PATH=str(self.tools) + os.pathsep + os.environ["PATH"], HOME=str(self.home),
+                        CODEX_HOME=str(self.home / ".codex"), SOL_STATE_DIR=str(self.state),
+                        CODEX_HARNESS_BIN=str(HARNESS), CLOUD_PASSWORD="synthetic",
+                        GIT_DIR=str(base / "other-git-dir"))
+        installation = self.home / ".codex"
+        if (BRIDGE.parents[4] / ".codex-plugin/plugin.json").is_file():
+            installation /= "harness-plugin"
+            installation.mkdir()
+        self.policy = installation / "harness-policy.toml"
+        shutil.copyfile(ROOT / "codex/harness-policy.toml", self.policy)
+        self.tool("codex", CODEX)
+        for name in ("terminal-notifier", "notify-send"):
+            self.tool(name, "#!/bin/sh\nexit 0\n")
+        (self.repo / "amount.py").write_text(SOURCE)
+        (self.repo / "amount.py").chmod(0o644)
+        (self.repo / "check.py").write_text(
+            "from amount import amount\nimport sys\n"
+            "if sys.argv[1] == 'zero':\n"
+            "    if amount(0) != 0: sys.exit('ZERO_BAD')\n"
+            "    print('ZERO_OK')\n"
+            "else:\n    assert amount(None) == 8\n    print('DEFAULT_OK')\n")
+        (self.repo / "independent.py").write_text(
+            "from amount import amount\nassert type(amount(0)) is int\nprint('TYPE_OK')\n")
+        (self.repo / ".codex").mkdir()
+        self.verify = self.repo / ".codex/verify.sh"
+        self.verify.write_text('#!/bin/sh\nset -eu\ntest "$1" = --full\npython3 -B check.py zero\n'
+                               'python3 -B check.py normal\npython3 -B independent.py\n')
+        self.verify.chmod(0o755)
+        self.original = fingerprint(self.repo)
+        self.rev = None
+        self.cid = None
+
+    def tool(self, name, body):
+        path = self.tools / name
+        path.write_text(body)
+        path.chmod(0o755)
+        return path
+
+    def call(self, *args, body=None, expect=0, **options):
+        raw = subprocess.run([sys.executable, "-I", "-B", str(BRIDGE), *map(str, args)],
+                             cwd=options.pop("cwd", self.repo), env=options.pop("env", self.env),
+                             input=json.dumps(body) if body is not None else "", text=True,
+                             capture_output=True, timeout=60, **options)
+        self.assertEqual(raw.returncode, expect, (args[:2], raw.stdout[:700], raw.stderr[:300]))
+        doc = json.loads(raw.stdout)
+        if doc.get("case_id") == self.cid and doc.get("revision"):
+            self.rev = doc["revision"]
+        return doc
+
+    def start(self, *options, binary=None):
+        self.call("enable", "--bin", binary or SOL, *options)
+        made = self.call("create", "--goal", "値の調査")
+        self.cid = made["case_id"]
+        self.rev = made["revision"]
+        self.change("scope", "--read", "amount.py", "--read", "check.py")
+        return self.cid
+
+    def change(self, action, *args, **kwargs):
+        return self.call(action, self.cid, "--revision", self.rev, *args, **kwargs)
+
+    @staticmethod
+    def consent(preview, **extra):
+        return dict(actor="human", digest=preview["approval"]["digest"], reference="fixture-approved") | extra
+
+    def effect(self, action, *args, key=None, expect=0):
+        command = [action, self.cid, "--revision", self.rev, "--request-id", key or action, *args]
+        approval = self.consent(self.call(*command, expect=3))
+        return self.call(*command, "--approval", "-", body=approval, expect=expect)
+
+    def gate(self):
+        def fifo(name):
+            path = self.tools / name
+            os.mkfifo(path)
+            fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+            self.addCleanup(os.close, fd)
+            return fd
+        self.waiting = fifo("waiting")
+        self.release = fifo("release")
+
+    def launch(self, command, approval):
+        p = subprocess.Popen([sys.executable, "-IB", BRIDGE, *map(str, command), "--approval", "-"],
+                             cwd=self.repo, env=self.env, stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        def cleanup():
+            if p.poll() is None:
+                p.terminate()
+            p.communicate(timeout=10)
+        self.addCleanup(cleanup)
+        p.stdin.write(json.dumps(approval).encode())
+        p.stdin.close()
+        p.stdin = None
+        self.assertTrue(select.select([self.waiting], [], [], 15)[0], p.poll())
+        self.assertEqual(os.read(self.waiting, 1), b"1")
+        return p
+
+    def plan(self, task=TASK):
+        self.change("decide", "--text", task["goal"])
+        for constraint in task["constraints"]:
+            self.change("note", "--kind", "constraint", "--text", constraint)
+        draft = self.call("draft", self.cid)["data"]
+        self.assertEqual(draft["task"]["edit"], [])
+        self.assertFalse(draft["executable"])
+        self.pid = self.change("plan", "--task", "-", body=task)["plan_id"]
+        self.assertEqual(self.call("plan", self.cid)["data"]["task"], task)
+        return self.pid
+
+    def candidate(self):
+        self.start()
+        self.plan()
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        return self.rid
+
+    def apply_args(self):
+        return ["apply", self.cid, "--revision", self.rev, "--plan", self.pid, "--run", self.rid]
+
+    def test_full_flow_replay_and_project_check(self):
+        self.start()
+        self.assertEqual(self.call("list")["data"]["cases"][0]["case_id"], self.cid)
+        cmd = ["study", self.cid, "--revision", self.rev, "--question", "0 は？", "--request-id", "ask"]
+        preview = self.call(*cmd, expect=3)
+        self.assertFalse((self.tools / "calls").exists())
+        changed = [*cmd[:5], "other", *cmd[6:]]
+        self.call(*changed, "--approval", "-", body=self.consent(preview), expect=1)
+        self.assertFalse((self.tools / "calls").exists())
+        study = self.call(*cmd, "--approval", "-", body=self.consent(preview))
+        self.assertIsNone(study["run_id"])
+        self.assertTrue(self.call(*cmd)["replayed"])
+        self.call(*cmd, "--approval", "-", body=self.consent(preview, reference="other"), expect=1)
+        item = study["data"]["items"][0]
+        self.assertIn("or 8", self.call("show", self.cid, "--item", item["id"])["data"]["source_line"])
+        comparison = self.effect("compare", "--question", "比較して")
+        self.assertEqual(len(comparison["data"]["items"]), 2)
+        self.plan()
+        run = self.effect("run", "--plan", self.pid)
+        self.rid = run["run_id"]
+        self.assertEqual(run["verification"]["passed"], 5)
+        self.call(*self.apply_args(), expect=4)  # A checked patch alone is insufficient.
+        self.effect("review", "--run", self.rid)
+        self.effect("verify", "--run", self.rid)
+        self.assertEqual(self.call("status", self.cid)["verification"]["source"], "recheck")
+        self.assertEqual(fingerprint(self.repo), self.original)
+        self.assertEqual([x.split()[0] for x in (self.tools / "calls").read_text().splitlines()],
+                         ["inquiry", "compare", "response", "review"])
+        a = self.apply_args()
+        consent = self.consent(self.call(*a, expect=3))
+        (self.repo / "user.txt").write_text("keep")
+        self.call(*a, "--approval", "-", body=consent, expect=4)
+        consent = self.consent(self.call(*a, expect=3))
+        done = self.call(*a, "--approval", "-", body=consent)
+        self.assertEqual(done["project"]["status"], "passed")
+        self.assertEqual((self.repo / "amount.py").read_text(), FIX)
+        self.assertEqual((self.repo / "amount.py").stat().st_mode & 0o777, 0o644)
+        self.assertEqual((self.repo / "user.txt").read_text(), "keep")
+        self.call(*a, "--approval", "-", body=consent, expect=4)
+        view = self.call("resume", self.cid, "--json")
+        self.assertEqual(view["project"]["status"], "passed")
+        self.assertTrue(view["project"]["historical"])
+        self.assertEqual(view["input_state"], "input_changed")
+        self.assertFalse(view["details"]["artifact_available"])
+        self.assertEqual(view["details"]["review"]["status"], "superseded")
+        self.assertIsNone(view["attempt"])
+        reflected = self.call("reflect")["sol"]
+        self.assertEqual(reflected["project"]["outcomes"], {"passed": 1})
+        self.assertEqual(reflected["coverage"]["check_snapshots"], 0)
+        self.assertEqual(reflected["coverage"]["excluded_runs"], 1)
+        self.assertIsNone(reflected["current_checks"]["holdout_failure"]["ratio"])
+        self.assertEqual(reflected["by_stage"]["run"]["holdout_failures"], 0)
+        self.assertEqual(reflected["by_stage"]["verify"]["holdout_failures"], 0)
+
+    def test_progress_and_resume_are_read_only_and_compact(self):
+        self.start()
+        (self.tools / "open-question").touch()
+        self.effect("study", "--question", "調べる")
+        self.plan()
+        before = (self.tools / "calls").read_bytes()
+        snapshot = self.call("dashboard", self.cid, "--json")
+        self.assertEqual(snapshot["status"], "planned")
+        self.assertIsNone(snapshot["run_id"])
+        self.assertNotIn("details", snapshot)
+        resumed = self.call("resume", self.cid, "--json")
+        self.assertEqual(resumed["revision"], self.rev)
+        self.assertTrue(resumed["plan_valid"])
+        self.assertEqual(resumed["plan_id"], self.pid)
+        self.assertEqual(resumed["details"]["latest"]["study"]["status"], "succeeded")
+        self.assertIn(TASK["goal"], str(resumed))
+        self.assertIn("未確認の例", str(resumed))
+        self.assertNotIn("FALSE_LEAD", str(resumed))
+        self.assertNotIn("check.py", str(resumed))
+        self.assertNotIn("independent.py", str(resumed))
+        text = subprocess.check_output([sys.executable, "-IB", BRIDGE, "resume", self.cid],
+                                       cwd=self.repo, env=self.env, timeout=20, text=True)
+        self.assertIn("次の操作", text)
+        self.assertIn("未指定", text)
+        self.assertNotIn("%", text)
+        self.assertEqual(before, (self.tools / "calls").read_bytes())
+        self.assertEqual(self.call("status", self.cid)["revision"], resumed["revision"])
+
+    def test_interruption_and_recovery_without_resubmission(self):
+        self.start()
+        self.gate()
+        command = ["study", self.cid, "--revision", self.rev, "--request-id", "stop1", "--question", "調査"]
+        proc = self.launch(command, self.consent(self.call(*command, expect=3)))
+        during = self.call("dashboard", self.cid, "--json")
+        self.assertEqual(during["operation"]["status"], "running")
+        self.assertEqual(during["operation"]["request_id"], "stop1")
+        proc.send_signal(signal.SIGTERM)
+        out, err = proc.communicate(timeout=10)
+        self.assertEqual((proc.returncode, json.loads(out)["error"]["code"]), (130, "interrupted"), err[:120])
+        resumed = self.call("resume", self.cid, "--json")
+        self.assertEqual(resumed["operation"]["status"], "interrupted")
+        self.assertFalse(resumed["operation"]["metrics_complete"])
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_timeout_stops_the_worker_and_reserves_an_unconfirmed_attempt(self):
+        self.start("--timeout", "2", "--budget", "2")
+        self.gate()
+        os.mkfifo(self.tools / "alive")
+        alive = os.open(self.tools / "alive", os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, alive)
+        cmd = ["study", self.cid, "--revision", self.rev, "--request-id", "timeout", "--question", "確認"]
+        proc = self.launch(cmd, self.consent(self.call(*cmd, expect=3)))
+        self.assertEqual(os.read(alive, 1), b"1")
+        out, err = proc.communicate(timeout=10)
+        self.assertEqual((proc.returncode, json.loads(out)["error"]["code"]), (124, "timeout"), err[:100])
+        self.assertTrue(select.select([alive], [], [], 5)[0], "child kept its output open")
+        self.assertEqual(os.read(alive, 1), b"")
+        view = self.call("resume", self.cid, "--json")
+        self.assertEqual(view["operation"]["status"], "interrupted")
+        self.assertEqual(view["details"]["budget"]["remaining"], 1)
+        self.assertEqual(view["details"]["budget"]["incomplete"], 1)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_terminal_disconnection_reaches_the_worker(self):
+        self.call("enable", "--bin", SOL)
+        cmd, approval = self.study("disconnect")
+        self.gate()
+        os.mkfifo(self.tools / "alive")
+        alive = os.open(self.tools / "alive", os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, alive)
+        child = self.launch(cmd, approval)
+        self.assertEqual(os.read(alive, 1), b"1")
+        child.send_signal(signal.SIGHUP)
+        out, err = child.communicate(timeout=10)
+        self.assertEqual(child.returncode, 130, err[:150])
+        self.assertEqual(json.loads(out)["error"]["code"], "interrupted")
+        self.assertTrue(select.select([alive], [], [], 5)[0])
+        self.assertEqual(os.read(alive, 1), b"")
+
+    def test_case_and_stage_limits_count_calls_and_exempt_replay(self):
+        self.start("--study-limit", "1", "--budget", "2")
+        first = ["study", self.cid, "--revision", self.rev, "--request-id", "study", "--question", "確認"]
+        self.effect("study", "--question", "確認")
+        refusal = self.change("study", "--request-id", "again", "--question", "追加", expect=4)
+        self.assertEqual(refusal["error"]["code"], "stage_budget")
+        self.effect("compare", "--question", "比較")
+        self.assertTrue(self.call(*first)["replayed"])
+        self.plan()
+        result = self.change("run", "--plan", self.pid, "--request-id", "over", expect=4)
+        self.assertEqual(result["error"]["code"], "case_budget")
+        self.assertEqual(result["budget"]["remaining"], 0)
+        budget = self.call("resume", self.cid, "--json")["details"]["budget"]
+        self.assertEqual(budget["used"], 2)
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 2)
+
+    def test_same_failure_stops_even_with_spare_budget(self):
+        self.start()
+        self.plan()
+        (self.tools / "wrong").touch()
+        self.effect("run", "--plan", self.pid, expect=1)
+        refusal = self.change("run", "--plan", self.pid, "--request-id", "over", "--attempts", "2", expect=4)
+        self.assertEqual(refusal["error"]["code"], "retry_limit")
+        self.effect("run", "--plan", self.pid, key="once-more", expect=1)
+        stop = self.change("run", "--plan", self.pid, "--request-id", "again", expect=4)
+        self.assertEqual(stop["error"]["code"], "retry_limit")
+        view = self.call("resume", self.cid, "--json")
+        self.assertEqual(view["operation"]["status"], "failed")
+        self.assertEqual(view["details"]["budget"]["retry_remaining"], 0)
+        self.assertIn("上限", view["next"])
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 2)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_failed_study_limit_is_not_carried_to_new_inputs(self):
+        self.start()
+        (self.tools / "fail").touch()
+        for key in ("first", "second"):
+            self.effect("study", "--question", "原因", key=key, expect=1)
+        old = self.call("resume", self.cid, "--json")
+        self.assertEqual(old["details"]["budget"]["retry_remaining"], 0)
+        (self.repo / "amount.py").write_text(FIX)
+        self.change("refresh")
+        view = self.call("resume", self.cid, "--json")
+        self.assertIsNone(view["operation"]["current"])
+        self.assertNotIn("retry_remaining", view["details"]["budget"])
+        self.assertNotIn("上限", view["next"])
+        self.assertNotIn("resume", view["next"])
+        self.assertEqual(view["details"]["budget"]["used"], 2)
+        fresh = self.change("study", "--question", "原因", "--request-id", "fresh", expect=3)
+        self.assertEqual(fresh["budget"]["retry_remaining"], 2)
+
+    def study(self, key, path="amount.py", parallel=False):
+        doc = self.call("create", "--goal", key, "--read", path)
+        cmd = ["study", doc["case_id"], "--revision", doc["revision"], "--request-id", key,
+               "--question", "調べる"]
+        if parallel:
+            cmd += ["--independent", "pair-approval"]
+        preview = self.call(*cmd, expect=3)
+        approval = self.consent(preview, **({"independent": "pair-approval"} if parallel else {}))
+        return cmd, approval
+
+    def test_serial_default_and_concurrent_change(self):
+        self.call("enable", "--bin", SOL)
+        cmd, authorization = self.study("first")
+        second, approval = self.study("second")
+        self.gate()
+        process = self.launch(cmd, authorization)
+        blocked = self.call(*second, "--approval", "-", body=approval, expect=4)
+        self.assertEqual(blocked["error"]["code"], "jobs_busy")
+        self.call("disable", expect=4)
+        (self.repo / "amount.py").write_text(SOURCE + "# updated during work\n")
+        os.write(self.release, b"1")
+        out, err = process.communicate(timeout=10)
+        self.assertIn(process.returncode, (1, 4), (out[:260], err[:250]))
+        self.assertNotEqual(json.loads(out)["outcome"], "succeeded")
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+
+    def test_parallel_disjoint_cases_only_and_recover_just_one(self):
+        self.call("enable", "--bin", SOL, "--jobs", "2")
+        (self.repo / "alt.py").write_text(SOURCE)
+        (self.repo / "third.py").write_text(SOURCE)
+        (self.tools / "one-failure").touch()
+        original = fingerprint(self.repo)
+        first, a = self.study("first", parallel=True)
+        second, b = self.study("second", "alt.py", parallel=True)
+        overlap, c = self.study("overlap", parallel=True)
+        third, d = self.study("third", "third.py", parallel=True)
+        self.call(*first, "--approval", "-", body=dict(a, independent="other"), expect=1)
+        self.assertFalse((self.tools / "calls").exists())
+        self.gate()
+        one = self.launch(first, a)
+        busy = self.call(*first, "--approval", "-", body=a, expect=4)
+        self.assertEqual(busy["error"]["code"], "busy")
+        mismatch = self.call(*second[:-1], "other-pair", "--approval", "-",
+                             body=dict(b, independent="other-pair"), expect=4)
+        self.assertEqual(mismatch["error"]["code"], "different_pair")
+        refused = self.call(*overlap, "--approval", "-", body=c, expect=4)
+        self.assertEqual(refused["error"]["code"], "overlapping_study")
+        two = self.launch(second, b)
+        limited = self.call(*third, "--approval", "-", body=d, expect=4)
+        self.assertEqual(limited["error"]["code"], "jobs_busy")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            check = lambda cmd: self.call("dashboard", cmd[1], "--json")["operation"]["status"]
+            self.assertEqual(list(pool.map(check, (first, second))), ["running", "running"])
+        os.write(self.release, b"11")
+        replies = [json.loads(p.communicate(timeout=15)[0]) for p in (one, two)]
+        self.assertEqual([p.returncode for p in (one, two)], [0, 1])
+        self.assertEqual([r["operation"]["status"] for r in replies], ["succeeded", "failed"])
+        (self.tools / "one-failure").unlink()
+        self.assertTrue(self.call(*first)["replayed"])
+        self.cid = second[1]
+        self.rev = self.call("resume", self.cid, "--json")["revision"]
+        os.write(self.release, b"1")
+        self.effect("study", "--question", "再確認", key="recover")
+        sources = [i["path"] for c in (first, second) for i in self.call("show", c[1])["data"]["items"]
+                   if i["kind"] == "finding"]
+        self.assertEqual(sources, ["amount.py", "alt.py"])
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 3)
+        self.assertEqual(fingerprint(self.repo), original)
+
+    def test_withdrawal_while_running_cannot_accept_old_result(self):
+        self.start()
+        self.plan()
+        items = self.call("show", self.cid)["data"]["items"]
+        decision = next(i for i in items if i["kind"] == "decision")
+        cmd = ["run", self.cid, "--revision", self.rev, "--request-id", "build", "--plan", self.pid]
+        self.gate()
+        proc = self.launch(cmd, self.consent(self.call(*cmd, expect=3)))
+        self.rev = self.call("status", self.cid)["revision"]
+        self.change("withdraw", "--item", decision["id"], "--reason", "仕様変更")
+        os.write(self.release, b"1")
+        out, err = proc.communicate(timeout=15)
+        self.assertIn(proc.returncode, (1, 4), (out[:200], err[:200]))
+        view = self.call("resume", self.cid, "--json")
+        self.assertFalse(view["plan_valid"])
+        self.assertFalse(view["details"]["artifact_available"])
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_original_change_during_implementation_keeps_the_users_edit(self):
+        self.start()
+        self.plan()
+        cmd = ["run", self.cid, "--revision", self.rev, "--request-id", "build", "--plan", self.pid]
+        self.gate()
+        proc = self.launch(cmd, self.consent(self.call(*cmd, expect=3)))
+        (self.repo / "amount.py").write_text(SOURCE + "# simultaneous edit\n")
+        edited = fingerprint(self.repo)
+        os.write(self.release, b"1")
+        out, err = proc.communicate(timeout=15)
+        self.assertIn(proc.returncode, (1, 4), (out[:180], err[:120]))
+        view = self.call("resume", self.cid, "--json")
+        self.assertFalse(view["plan_valid"])
+        self.assertFalse(view["details"]["artifact_available"])
+        self.assertEqual(fingerprint(self.repo), edited)
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+
+    def test_replaced_plan_does_not_inherit_baseline(self):
+        self.start()
+        self.plan()
+        self.effect("verify", "--plan", self.pid)
+        self.change("plan", "--task", "-", body=TASK)
+        view = self.call("resume", self.cid, "--json")
+        self.assertNotIn("verify", view["details"]["latest"])
+        self.assertFalse(view["operation"]["current"])
+
+    def test_open_question_disposition_agrees_with_dashboard(self):
+        self.start()
+        (self.tools / "open-question").touch()
+        self.effect("study", "--question", "未解決点")
+        self.plan()
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.effect("review", "--run", self.rid)
+        view = self.call("resume", self.cid, "--json")
+        self.assertEqual(view["open_count"], 1)
+        preview = self.call(*self.apply_args(), expect=3)
+        self.assertEqual(preview["approval"]["target"]["open_count"], 1)
+        self.call(*self.apply_args(), "--approval", "-", body=self.consent(preview), expect=3)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_newest_review_failure_blocks_old_success(self):
+        self.candidate()
+        self.effect("review", "--run", self.rid)
+        self.call(*self.apply_args(), expect=3)
+        (self.tools / "fail").touch()
+        self.effect("review", "--run", self.rid, key="second", expect=1)
+        view = self.call("resume", self.cid, "--json")
+        self.assertEqual(view["details"]["latest"]["review"]["status"], "failed")
+        self.assertEqual(view["details"]["review"]["status"], "failed")
+        self.call(*self.apply_args(), expect=4)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_contradictory_replay_and_tampered_preview(self):
+        shim = self.tool("shim", '''#!/usr/bin/env python3
+import json, subprocess, sys
+from pathlib import Path
+p = subprocess.run([SOL_BINARY, *sys.argv[1:]], capture_output=True, timeout=20)
+d = json.loads(p.stdout)
+if d["replayed"]:
+    d["operation"]["status"] = "failed"
+if p.returncode == 3 and Path(__file__).with_name("tamper").exists():
+    d["approval"]["target"]["question_sha256"] = "d"*64
+print(json.dumps(d))
+sys.exit(p.returncode)
+'''.replace("SOL_BINARY", repr(str(SOL))))
+        self.start(binary=shim)
+        cmd = ["study", self.cid, "--revision", self.rev, "--question", "0 は？", "--request-id", "ask"]
+        approval = self.consent(self.call(*cmd, expect=3))
+        self.call(*cmd, "--approval", "-", body=approval)
+        self.call(*cmd, expect=1)
+        (self.tools / "tamper").touch()
+        self.change("study", "--request-id", "new", "--question", "確認", expect=1)
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+
+    def test_worker_hook_inside_sol_copy(self):
+        self.start()
+        (self.tools / "hook").write_text(str(HARNESS))
+        self.effect("study", "--question", "独立した調査")
+        self.assertTrue((self.tools / "hook-complete").exists())
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_existing_case_content_is_checked_before_transmission(self):
+        self.start()
+        sample = "sk-" + "Z" * 30
+        self.change("note", "--kind", "constraint", "--text", sample, expect=2)
+        external = subprocess.run([SOL, "case", "note", self.cid, "--revision", str(self.rev), "--kind",
+                                   "constraint", "--text", sample, "--repo", self.repo, "--json"],
+                                  env=self.env, cwd=self.repo, capture_output=True, check=True, timeout=15)
+        self.rev = json.loads(external.stdout)["revision"]
+        refused = self.change("study", "--request-id", "external", "--question", "確認", expect=2)
+        self.assertEqual(refused["error"]["code"], "policy_blocked")
+        self.assertNotIn(sample, json.dumps(refused))
+        self.assertFalse((self.tools / "calls").exists())
+
+    def test_allowed_name_does_not_make_credential_text_safe(self):
+        (self.repo / "amount.py").write_text(SOURCE + "# sk-" + "Z" * 30 + "\n")
+        self.start()
+        refused = self.change("study", "--request-id", "file", "--question", "確認", expect=2)
+        self.assertEqual(refused["error"]["code"], "policy_blocked")
+        self.assertFalse((self.tools / "calls").exists())
+
+    def test_candidate_is_checked_before_review(self):
+        (self.tools / "sensitive").touch()
+        self.candidate()
+        cmd = ["review", self.cid, "--revision", self.rev, "--run", self.rid, "--request-id", "inspect"]
+        for args, body in [([], None), (["--approval", "-"], dict(actor="human", reference="ref", digest="0"*64))]:
+            refused = self.call(*cmd, *args, body=body, expect=2)
+            self.assertEqual(refused["error"]["code"], "policy_blocked")
+            self.assertNotIn("Z" * 30, json.dumps(refused))
+        self.assertEqual(self.call("history", self.cid)["data"]["total"], 1)
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_approval_references_are_screened_before_persistence(self):
+        self.start()
+        cmd = ["study", self.cid, "--revision", self.rev, "--request-id", "ask", "--question", "条件"]
+        preview = self.call(*cmd, expect=3)
+        secret = "sk-" + "Z" * 30
+        bad = self.call(*cmd, "--approval", "-", body=self.consent(preview, reference=secret), expect=2)
+        self.assertEqual(bad["error"]["code"], "policy_blocked")
+        self.assertNotIn(secret, json.dumps(bad))
+        self.assertFalse((self.tools / "calls").exists())
+        self.assertEqual(self.call("history", self.cid)["data"]["total"], 0)
+        self.call(*cmd, "--approval", "-", body=self.consent(preview))
+
+    def test_updated_policy_applies_to_existing_operation_output(self):
+        self.start()
+        self.effect("study", "--question", "確認")
+        self.assertIn("fixture-approved", json.dumps(self.call("history", self.cid)))
+        policy = self.policy.read_text()
+        self.policy.write_text(policy.replace("regexes = [", 'regexes = ["fixture-approved",'))
+        for action in ("history", "status", "show"):
+            stopped = self.call(action, self.cid, expect=2)
+            self.assertEqual(stopped["error"]["code"], "policy_blocked")
+            self.assertNotIn("fixture-approved", json.dumps(stopped))
+        self.policy.write_text(policy)
+        self.assertEqual(self.call("status", self.cid)["operation"]["status"], "succeeded")
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+
+    def test_templates_are_not_full_checks(self):
+        self.candidate()
+        self.effect("review", "--run", self.rid)
+        for source in ["tests/fixtures/empty-verify-v1.txt", "templates/project-codex/.codex/verify.sh"]:
+            self.verify.write_bytes((ROOT / source).read_bytes())
+            refusal = self.call(*self.apply_args(), expect=4)
+            self.assertEqual(refusal["error"]["code"], "full_check_required")
+        self.assertEqual((self.repo / "amount.py").read_text(), SOURCE)
+
+    def test_policy_protects_inherited_scope_on_model_request(self):
+        self.start()
+        study = self.effect("study", "--question", "確認", key="before")
+        item = study["data"]["items"][0]["id"]
+        self.assertFalse(self.call("artifacts", self.cid)["data"]["patch"]["verified"])
+        policy = self.policy.read_text()
+        self.policy.write_text(policy.replace("blocked_globs = [", 'blocked_globs = ["**/amount.py",'))
+        self.change("study", "--request-id", "ask", "--question", "確認", expect=2)
+        self.change("scope", "--read", "amount.py", expect=2)
+        self.call("show", self.cid, "--item", item, expect=2)
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+        self.policy.write_text(policy)
+        self.assertIn("or 8", self.call("show", self.cid, "--item", item)["data"]["source_line"])
+        self.change("study", "--request-id", "ask", "--question", "確認", expect=3)
+
+    def test_stale_source_and_old_plan(self):
+        self.start()
+        self.plan()
+        (self.repo / "amount.py").write_text(SOURCE + "# source changed\n")
+        self.assertEqual(self.call("status", self.cid)["input_state"], "input_changed")
+        invalid = self.call("resume", self.cid, "--json")
+        self.assertEqual(invalid["input_state"], "input_changed")
+        self.assertFalse(invalid["plan_valid"])
+        self.assertNotIn("conditions", invalid["details"])
+        self.change("run", "--request-id", "stale", "--plan", self.pid, expect=4)
+        self.assertFalse((self.tools / "calls").exists())
+        reset = self.call("resume", self.cid, "--json")
+        self.assertFalse(reset["plan_valid"])
+        self.assertIsNone(reset["plan_id"])
+        self.assertEqual(reset["input_invalidations"], 1)
+        self.change("refresh")
+        self.effect("study", "--question", "条件の再評価", key="again")
+        self.assertEqual(self.call("resume", self.cid, "--json")["input_state"], "current")
+        self.change("decide", "--text", TASK["goal"])
+        latest = self.change("plan", "--task", "-", body=TASK)
+        self.assertNotEqual(latest["plan_id"], self.pid)
+        result = self.effect("run", "--plan", latest["plan_id"], key="replanned")
+        self.assertEqual(result["status"], "checked")
+
+    def test_refreshed_source_cannot_retain_a_superseded_study(self):
+        self.start()
+        self.effect("study", "--question", "元の原因")
+        before = self.call("resume", self.cid, "--json")
+        self.assertIn("study", before["details"]["latest"])
+        self.assertTrue(before["operation"]["current"])
+        (self.repo / "amount.py").write_text(FIX)
+        self.change("refresh")
+        after = self.call("resume", self.cid, "--json")
+        self.assertFalse(after["operation"]["current"])
+        self.assertNotIn("study", after["details"]["latest"])
+        self.assertIn("再調査", after["next"])
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
+
+    def test_subproject_does_not_opt_in_parent_or_sibling(self):
+        outer = self.repo.parent / "mono"
+        outer.mkdir()
+        other = outer / "other"
+        other.mkdir()
+        self.repo = self.repo.rename(outer / "日本語 service")
+        subprocess.run(["git", "init", "-q", "-b", "codex/demo", "--separate-git-dir",
+                        str(outer.parent / "git-data"), str(outer)], check=True, timeout=10,
+                       env={"HOME": str(self.home), "PATH": self.env["PATH"], "TMPDIR": tempfile.gettempdir()})
+        cid = self.start()
+        for location in (outer, other):
+            self.assertEqual(self.call("list", cwd=location, expect=1)["error"]["code"], "not_enabled")
+            self.call("enable", "--bin", SOL, cwd=location)
+            self.assertEqual(self.call("list", cwd=location)["data"]["total"], 0)
+            self.call("status", cid, cwd=location, expect=1)
+        self.assertEqual(self.call("list")["data"]["cases"][0]["case_id"], cid)
+        self.assertFalse((self.tools / "calls").exists())
+
+    def test_case_cannot_accept_another_cases_verified_run(self):
+        a = self.candidate()
+        self.effect("review", "--run", a)
+        first = self.apply_args()
+        old = self.call(*first, expect=3)
+        b = self.candidate()
+        self.assertNotEqual(a, b)
+        self.effect("review", "--run", b)
+        other = self.apply_args()
+        self.call(*other, "--approval", "-", body=self.consent(old), expect=4)
+        self.call(*first[:-1], b, expect=1)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_changed_artifact_cannot_be_released(self):
+        self.candidate()
+        self.effect("review", "--run", self.rid)
+        a = self.apply_args()
+        consent = self.consent(self.call(*a, expect=3))
+        patch = self.call("artifacts", self.cid, "--run", self.rid)["data"]["patch"]
+        Path(patch["path"]).write_bytes(b"damaged")
+        view = self.call("resume", self.cid, "--json")
+        self.assertEqual(view["status"], "artifact_invalid")
+        self.assertIn("破損", view["next"])
+        self.assertFalse(view["details"]["artifact_available"])
+        self.call(*a, "--approval", "-", body=consent, expect=1)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_large_partial_review_never_becomes_a_complete_review(self):
+        (self.tools / "large").touch()
+        self.candidate()
+        result = self.effect("review", "--run", self.rid, expect=4)
+        self.assertEqual(result["error"]["code"], "partial_result")
+        view = self.call("resume", self.cid, "--json")
+        self.assertEqual(view["details"]["review"]["status"], "partial")
+        self.assertIn("レビュー", view["next"])
+        self.call(*self.apply_args(), expect=4)
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_git_index_and_local_edits_are_preserved(self):
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.repo,
+                                           env=dict(HOME=str(self.home), PATH=self.env["PATH"],
+                                                    TMPDIR=tempfile.gettempdir()), timeout=10)
+        git("init", "-q", "-b", "codex/fixture")
+        git("add", "--", "amount.py", "check.py")
+        staged = git("ls-files", "-s")
+        note = self.repo / "check.py"
+        note.write_text(note.read_text() + "# previously edited\n")
+        edited = note.read_bytes()
+        self.candidate()
+        self.effect("review", "--run", self.rid)
+        cmd = self.apply_args()
+        first = self.call(*cmd, expect=3)
+        self.assertEqual(first["approval"]["target"]["verification"]["scope"], "candidate")
+        self.call(*cmd, "--approval", "-", body=self.consent(first))
+        self.assertEqual((self.repo / "amount.py").read_text(), FIX)
+        self.assertEqual(staged, git("ls-files", "-s"))
+        self.assertEqual(edited, note.read_bytes())
+
+    def test_blocked_check_is_never_launched(self):
+        self.start()
+        task = json.loads(json.dumps(TASK))
+        task["checks"][0]["argv"] = ["git", "add", "-A"]
+        result = self.change("plan", "--task", "-", body=task, expect=2)
+        self.assertEqual(result["error"]["code"], "policy_blocked")
+        self.assertFalse((self.tools / "calls").exists())
+
+    def test_manual_review_and_project_failure_are_not_success(self):
+        self.candidate()
+        (self.tools / "doubt").touch()
+        self.effect("review", "--run", self.rid)
+        self.verify.write_text("#!/bin/sh\nexit 9\n")
+        a = self.apply_args()
+        preview = self.call(*a, expect=3)
+        self.call(*a, "--approval", "-", body=self.consent(preview), expect=3)
+        for bad in [dict(resolution="sk-" + "Z" * 30), dict(reference="sk-" + "Z" * 30, resolution="manual")]:
+            refused = self.call(*a, "--approval", "-", body=self.consent(preview, **bad), expect=2)
+            self.assertEqual(refused["error"]["code"], "policy_blocked")
+            self.assertNotIn("Z" * 30, json.dumps(refused))
+        self.assertEqual((self.repo / "amount.py").read_text(), SOURCE)
+        result = self.call(*a, "--approval", "-", body=self.consent(preview, resolution="manual-1"), expect=1)
+        self.assertTrue(result["applied"])
+        self.assertEqual(result["project"]["status"], "failed")
+        self.assertEqual(result["verification"]["status"], "passed")
+        view = self.call("dashboard", self.cid, "--json")
+        self.assertEqual(view["project"]["status"], "failed")
+        (self.repo / "amount.py").write_text(SOURCE)
+        self.assertEqual(self.call(*a, expect=4)["error"]["code"], "application_recorded")
+
+    def interrupt_apply(self, after):
+        self.candidate()
+        self.effect("review", "--run", self.rid)
+        args = self.apply_args()
+        approval = self.consent(self.call(*args, expect=3))
+        self.gate()
+        self.tool("git", '''#!/usr/bin/env python3
+from pathlib import Path
+import os, subprocess, sys
+git = REAL_GIT
+if Path.cwd() == Path(PROJECT) and sys.argv[1:] == ["apply", "--whitespace=error-all", "-"]:
+    if AFTER_WRITE:
+        subprocess.run([git, *sys.argv[1:]], check=True, timeout=5)
+    with open(Path(__file__).with_name("waiting"), "wb", buffering=0) as gate:
+        gate.write(b"1")
+    Path(__file__).with_name("release").read_bytes()
+    sys.exit(1)
+os.execv(git, [git, *sys.argv[1:]])
+'''.replace("REAL_GIT", repr(shutil.which("git"))).replace("PROJECT", repr(str(self.repo)))
+            .replace("AFTER_WRITE", str(after)))
+        proc = self.launch(args, approval)
+        proc.send_signal(signal.SIGTERM)
+        output, error = proc.communicate(timeout=10)
+        self.assertEqual(proc.returncode, 130, error[:150])
+        self.assertEqual(json.loads(output)["error"]["code"], "interrupted")
+        view = self.call("resume", self.cid, "--json")
+        self.assertEqual(view["project"], {"applied": None, "status": "unknown"})
+        self.assertIn("原本", view["next"])
+        self.assertEqual(self.call(*args, expect=4)["error"]["code"], "application_recorded")
+        self.assertEqual((self.repo / "amount.py").read_text(), FIX if after else SOURCE)
+
+    def test_interruption_before_git_write(self):
+        self.interrupt_apply(False)
+
+    def test_interruption_after_git_write(self):
+        self.interrupt_apply(True)
+
+    def test_holdout_catches_a_public_pass(self):
+        self.start()
+        self.plan()
+        (self.tools / "wrong").touch()
+        failed = self.effect("run", "--plan", self.pid, expect=1)
+        self.assertEqual(failed["operation"]["holdout_failures"], 1)
+        current = self.call("status", self.cid, "--request-id", "run")
+        self.assertEqual(current["operation"]["status"], "failed")
+        self.assertNotEqual(current["verification"]["status"], "passed")
+        view = self.call("resume", self.cid, "--json")
+        self.assertEqual(view["operation"]["status"], "failed")
+        self.assertGreater(view["details"]["phases"]["holdout"]["failed"], 0)
+        self.assertFalse(view["details"]["artifact_available"])
+        self.assertEqual(fingerprint(self.repo), self.original)
+
+    def test_reflect_mixed_cases_and_replay_without_writes(self):
+        self.start()
+        (self.tools / "hook").write_text(str(HARNESS))
+        request = ["study", self.cid, "--revision", self.rev, "--request-id", "study", "--question", "確認"]
+        self.effect("study", "--question", "確認")
+        self.assertTrue(self.call(*request)["replayed"])
+        (self.tools / "hook").unlink()
+        self.plan()
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.effect("review", "--run", self.rid)
+        consent = self.consent(self.call(*self.apply_args(), expect=3))
+        self.call(*self.apply_args(), "--approval", "-", body=consent)
+        (self.repo / "amount.py").write_text(SOURCE)
+        first = self.cid
+        self.start()
+        self.plan()
+        (self.tools / "wrong").touch()
+        failed = self.effect("run", "--plan", self.pid, "--attempts", "2", expect=1)
+        self.assertEqual(failed["operation"]["attempt_count"], 2)
+        second = self.cid
+        self.start()
+        self.gate()
+        cmd = ["study", self.cid, "--revision", self.rev, "--request-id", "stop1", "--question", "調査"]
+        p = self.launch(cmd, self.consent(self.call(*cmd, expect=3)))
+        p.terminate()
+        p.communicate(timeout=10)
+        self.assertEqual(p.returncode, 130)
+        self.assertEqual(self.call("status", self.cid)["operation"]["status"], "interrupted")
+        counts = [self.call("history", c)["data"]["total"] for c in (first, second, self.cid)]
+        before = [fingerprint(tree) for tree in (self.repo, self.state, self.home)]
+        script = BRIDGE.parents[2] / "harness-reflect/scripts/summarize.sh"
+        raw = subprocess.check_output(["bash", script, "30", "--sol"], env=self.env, cwd=self.repo,
+                                      text=True, timeout=30)
+        report = json.loads(raw)
+        sol = report["sol"]
+        self.assertEqual(sol["operations"], sum(counts))
+        self.assertEqual((sol["cases_active"], sol["runs"]), (3, 2))
+        self.assertEqual(sol["first_attempt_pass"]["ratio"], 0.5)
+        self.assertEqual(sol["run_retry"]["ratio"], 0.5)
+        self.assertEqual(sol["interrupted_cases"]["numerator"], 1)
+        self.assertEqual(sol["by_stage"]["run"]["model_calls"], 3)
+        self.assertEqual(sol["by_stage"]["run"]["tokens_shown"], 300)
+        self.assertEqual(sol["by_stage"]["run"]["holdout_failures"], failed["operation"]["holdout_failures"])
+        self.assertEqual(sol["by_stage"]["run"]["retry_tokens_shown"], 100)
+        self.assertEqual(sol["by_stage"]["run"]["retry_calls"], 1)
+        self.assertIsNone(sol["by_stage"]["study"]["tokens_shown"])
+        self.assertEqual(sol["current_checks"]["holdout_failure"]["numerator"], 1)
+        self.assertEqual(sol["current_checks"]["holdout_failure"]["denominator"], 2)
+        self.assertEqual(sol["project"]["outcomes"], {"passed": 1})
+        self.assertEqual(report["hooks"]["by_role"], {"sol_worker": 7})
+        self.assertEqual(report["hooks"]["blocks_by_role"], {"sol_worker": 2})
+        for private in (first, second, self.cid, self.rid, str(self.repo), "test-child", "amount.py",
+                        "fixture-approved", "FALSE_LEAD", "independent"):
+            self.assertNotIn(private, raw)
+        self.assertEqual(before, [fingerprint(tree) for tree in (self.repo, self.state, self.home)])
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 6)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--sol", type=Path, required=True)
+    parser.add_argument("--bridge", type=Path, default=BRIDGE, help="source or installed skill entry point")
+    args, tests = parser.parse_known_args()
+    SOL = args.sol.resolve(strict=True)
+    BRIDGE = args.bridge.resolve(strict=True)
+    if (BRIDGE.parents[4] / ".codex-plugin/plugin.json").is_file():
+        HARNESS = BRIDGE.parents[4] / "bin/harness"
+    unittest.main(argv=[sys.argv[0], *tests], verbosity=2)

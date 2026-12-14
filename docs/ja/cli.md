@@ -6,7 +6,7 @@
 
 [CLI の引数定義](../../crates/codex-harness/src/cli.rs) · [導入と復元](install.md) · [問題の切り分け](troubleshooting.md)
 
-- [10 個のコマンドを区別する](#commands)
+- [ソース版の 11 コマンドを区別する](#commands)
 - [導入と解除の確認順](#setup)
 - [検査候補の選び方](#suggest)
 - [validate が確認するファイル](#validate)
@@ -23,12 +23,13 @@
 
 <a name="commands"></a>
 
-## 10 個のコマンドを区別する
+## ソース版の 11 コマンドを区別する
 
 `codex` は対話や実行を担う CLI、`codex-harness` はこのリポジトリが提供する補助プログラムです。下の最初の列は後者に続ける引数です。プラグインを入れただけでは `codex-harness` は PATH に追加されません。ターミナルで使う場合は [補助ツールを導入](install.md#brew) します。
 
 | 項目 | どう読むか |
 | --- | --- |
+| `sol-guard` | ソース版の[連携スクリプト](sol.md#commands)が標準入力で渡すパス、本文、検査の引数を既存のポリシーで確認。許可なら JSON と終了 0。拒否と判定不能は終了 2。フックを擬似実行せず、記録の重複を防ぐ。 |
 | `setup` [L22](../../crates/codex-harness/src/cli.rs#L22) | 日本語で内容を確認し、Codex にプラグインを追加する。 |
 | `uninstall` [L24](../../crates/codex-harness/src/cli.rs#L24) | プラグイン登録を解除する。補助ツール、退避、個人データ、プロジェクトの変更は残る。 |
 | `status` [L26](../../crates/codex-harness/src/cli.rs#L26) | 登録の有効性、次に確認する項目と現在地の検証設定を表示。実際の信頼状態は `/hooks` で確認する。 |
@@ -93,7 +94,7 @@
 | 主設定 [L63](../../crates/codex-harness/src/validate.rs#L63) | `config.toml` がなければ `config.base.toml` を探す。両方あれば両方を点検。TOML を読み、旧式の `profile` または `profiles` を検出すると失敗。 |
 | 役の参照 [L91](../../crates/codex-harness/src/validate.rs#L91) | 各 `config_file` をホーム表記、絶対パス、設定ルート基準の相対パスから解決。ファイルが存在するか確認する。 |
 | プロファイル [L141](../../crates/codex-harness/src/validate.rs#L141) | 直下の `*.config.toml` を並べて、個別に TOML として読めるか確認。指定された各値の意味まで検査するわけではない。 |
-| 常設指示 [L190](../../crates/codex-harness/src/validate.rs#L190) | `AGENTS.md` は 4,096 バイト以下。この版の配布ファイルは 2,770 バイト。案件指示の 50 行という手順上の目安はここの判定に含まない。 |
+| 常設指示 [L190](../../crates/codex-harness/src/validate.rs#L190) | `AGENTS.md` は 4,096 バイト以下。この版の配布ファイルは 2,389 バイト。案件指示の 50 行という手順上の目安はここの判定に含まない。 |
 | ポリシー [L222](../../crates/codex-harness/src/validate.rs#L222) | `harness-policy.toml` は読み込み、構文、対応版、正の数値、保護パスと秘密のパターンを確認。 |
 | フック [L239](../../crates/codex-harness/src/validate.rs#L239) | `hooks.json` を読み、イベント直下と入れ子のコマンドを集める。ルート形式が不正、指令が 0 件、参照する実行ファイルを見つけられない場合などは失敗。 |
 
@@ -157,7 +158,7 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| `--base FILE` [L156](../../crates/codex-harness/src/cli.rs#L156) | 必須。取り込む基準ファイル。このリポジトリでは `codex/config.base.toml`。 |
+| `--base FILE` [L158](../../crates/codex-harness/src/cli.rs#L158) | 必須。取り込む基準ファイル。このリポジトリでは `codex/config.base.toml`。 |
 | `--target FILE` [L216](../../crates/codex-harness/src/sync_config.rs#L216) | 反映先。省略時は設定ルートの `config.toml`。空なら空の表として扱い、不正な TOML や壊れたリンクはエラー。 |
 | `--check` [L221](../../crates/codex-harness/src/sync_config.rs#L221) | 書き込まない。既存の通常ファイルに基準の全項目が同じ値で入っていれば 0。欠落、値の違い、リンク、読込失敗などは 1。両方指定したときは表示より確認を優先。 |
 | `--dry-run` [L238](../../crates/codex-harness/src/sync_config.rs#L238) | 書き込まず統合後の全文を表示。端末固有の設定も含みうるため出力をそのまま共有しない。 |
@@ -231,7 +232,7 @@ Git の worktree は履歴を共有しながら、ブランチごとに別の作
 
 作業場所は分かれますが、アクセス権や外部サービスまで分離されるわけではありません。アプリや案件に別の配置規約がある場合はそちらも確かめます。
 
-**原文**　[`cli.rs L88`](../../crates/codex-harness/src/cli.rs#L88) · [`worktree.rs L378`](../../crates/codex-harness/src/worktree.rs#L378)
+**原文**　[`cli.rs L90`](../../crates/codex-harness/src/cli.rs#L90) · [`worktree.rs L378`](../../crates/codex-harness/src/worktree.rs#L378)
 
 [この章の先頭へ](#chapter)
 

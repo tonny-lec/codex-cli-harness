@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
@@ -16,6 +17,9 @@ REPO = "tonny-lec/codex-cli-harness"
 URL = f"https://github.com/{REPO}"
 TARGETS = ("darwin-arm64", "darwin-x86_64", "linux-arm64", "linux-x86_64")
 NOTICES = ("LICENSE", "THIRD_PARTY_NOTICES.txt")
+SOL_FILES = ("SKILL.md", "references/operations.md", "scripts/bridge.py",
+             "scripts/protocol.py", "scripts/acceptance.py", "scripts/dashboard.py", "scripts/reflection.py",
+             "scripts/budget.py")
 
 
 def dump(value):
@@ -41,7 +45,7 @@ def copy(src, dst, executable=False):
     dst.chmod(0o755 if executable else 0o644)
 
 
-def plugin(dest, binaries):
+def plugin(dest, binaries, *, local=False):
     dest.mkdir(parents=True, exist_ok=False)
     manifest = dest/".codex-plugin/plugin.json"
     manifest.parent.mkdir()
@@ -51,7 +55,7 @@ def plugin(dest, binaries):
         "license": "MIT", "homepage": URL, "repository": URL,
         "skills": "./codex/skills/", "hooks": "./hooks/hooks.json",
         "interface": {"displayName": "Codex CLI Harness",
-                      "shortDescription": "7 つのフックと 12 の開発スキル",
+                      "shortDescription": "7 つのフックと Sol 連携を含む開発スキル",
                       "defaultPrompt": ["このプロジェクトの検証方法を提案してください。"]}}))
     definitions = json.loads((ROOT/"codex/hooks.json").read_text())
     events = definitions["hooks"]
@@ -82,7 +86,15 @@ def plugin(dest, binaries):
         if stage != "0" or mode not in {"100644", "100755"}:
             raise ValueError("Non-regular or unmerged package source")
         copy(ROOT/name, dest/name, mode == "100755")
-    if len(list((dest/"codex/skills").glob("*/SKILL.md"))) != 13:
+    for name in SOL_FILES:
+        rel = Path("codex/skills/sol") / name
+        # A local development build can include these specific files before the first commit.
+        # Release packaging still fails if any component is missing from the Git index.
+        if local and not (dest/rel).exists():
+            copy(ROOT/rel, dest/rel)
+        if not (dest/rel).is_file():
+            raise ValueError("Missing Sol bridge component")
+    if len(list((dest/"codex/skills").glob("*/SKILL.md"))) != 14:
         raise ValueError("Missing skill")
     if not (dest/"templates/project-codex/.codex/verify.sh").is_file():
         raise ValueError("Missing project template")
@@ -111,6 +123,9 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     subcommands = cli.add_subparsers(dest="mode", required=True)
     subcommands.add_parser("catalog").add_argument("revision")
+    local = subcommands.add_parser("local", help="Make a new, local-only plugin marketplace for this host")
+    local.add_argument("dest", type=Path)
+    local.add_argument("binary", type=Path)
     for action in ("plugin", "archive"):
         opts = subcommands.add_parser(action)
         opts.add_argument("dest", type=Path)
@@ -118,6 +133,20 @@ def main():
     args = cli.parse_args()
     if args.mode == "catalog":
         print(dump(catalog(args.revision)), end="")
+        return
+    if args.mode == "local":
+        arch = {"aarch64": "arm64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine())
+        target = f"{platform.system().lower()}-{arch}"
+        if target not in TARGETS:
+            cli.error("Unsupported host")
+        args.dest.mkdir(parents=True, exist_ok=False)
+        plugin(args.dest/"harness", {target: args.binary}, local=True)
+        manifest = args.dest/".agents/plugins/marketplace.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(dump({"name": "harness-local", "plugins": [{
+            "name": "harness", "source": {"source": "local", "path": "./harness"},
+            "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+            "category": "Productivity"}]}))
         return
     binaries = {}
     for item in args.binaries:

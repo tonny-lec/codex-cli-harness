@@ -2,7 +2,11 @@
 
 [日本語](README.md) · [Japanese documentation](docs/ja/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-A community plugin for Codex CLI with seven hooks and twelve skills. It checks file targets and Git operations, runs project checks and records verification outcomes locally. It is independent of OpenAI.
+The published v0.2.0 plugin for Codex CLI has seven hooks and twelve skills. It checks file targets and Git operations, runs project checks and records verification outcomes locally. It is independent of OpenAI.
+
+The source tree also has an optional skill, `$harness:sol`. See the [local build and opt-in guide in Japanese](docs/ja/sol.md#start). It requires a separate compatible Sol installation. A parent can delegate technical work, resume a case and check a reviewed patch. Model use, checks and application have distinct approval scopes. The published marketplace pin remains unchanged.
+
+See [limits and parallel studies](docs/ja/sol.md#limits), [local reporting](docs/ja/telemetry.md#sol-reflection), [measurements and limitations](docs/ja/sol-evaluation.md#measure) and [disabling the integration](docs/ja/sol.md#remove).
 
 ## Quick start
 

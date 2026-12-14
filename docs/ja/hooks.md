@@ -44,7 +44,7 @@
 
 `PreToolUse` と `PostToolUse` の `matcher = .*` は対象のツール名すべてに一致します。実際に呼ばれる範囲は Codex の対応状況によります。1 回の依頼でツール処理は 0 回から複数回、承認は必要時だけです。 [公式のフック仕様](https://developers.openai.com/codex/hooks/)
 
-**原文**　[`hooks.json`](../../codex/hooks.json) · [`cli.rs L50`](../../crates/codex-harness/src/cli.rs#L50) · [`mod.rs L79`](../../crates/codex-harness/src/hooks/mod.rs#L79)
+**原文**　[`hooks.json`](../../codex/hooks.json) · [`cli.rs L52`](../../crates/codex-harness/src/cli.rs#L52) · [`mod.rs L79`](../../crates/codex-harness/src/hooks/mod.rs#L79)
 
 **関連**　[この条件なら、検査は動く？](stop.md#try-stop) · [承認を求める通知の意味](#notify)
 
@@ -120,16 +120,16 @@
 
 ## 会話の開始と終了
 
-`SessionStart` が調べるのは検査入口の有無です。ファイルの存在、内容の設定、実際の合格はそれぞれ別です。
+`SessionStart` は検査入口の有無を確認します。ソース版では、[Sol を明示的に有効化した場所](sol.md#modes)の親に限り、委譲方針を追加します。フックから Sol を起動したり、子の保護を解除したりしません。ファイルの存在、内容の設定、実際の合格はそれぞれ別です。
 
 | 項目 | どう読むか |
 | --- | --- |
-| 開始時 [L11](../../crates/codex-harness/src/hooks/session.rs#L11) | Git の位置、名前、ブランチ、別の作業ツリーかを調べる。検証先も解決し、セッション用の状態を新しく作る。保存に失敗すると警告。 |
-| `VERIFY_CONTRACT_FOUND` [L32](../../crates/codex-harness/src/hooks/session.rs#L32) | 検査ファイルが存在する。中身がひな型であっても、ここでは存在すると数える。 |
-| `NO_VERIFY_CONTRACT` [L33](../../crates/codex-harness/src/hooks/session.rs#L33) | 対象はあるが入口が見つからない。実際の試験コマンドがどこにあるかは別に調べる。 |
-| `NOT_A_GIT_REPO` [L31](../../crates/codex-harness/src/hooks/session.rs#L31) | 検証対象として認識できる Git がない。単独の資料作成などでも起きる。 |
-| 対象のエラー [L24](../../crates/codex-harness/src/hooks/session.rs#L24) | `INVALID_VERIFY_TARGET` または `GIT_STATUS_FAILED` なら警告。開始の決定は `allow`。この時点では検査を実行しない。 |
-| 終了時 [L56](../../crates/codex-harness/src/hooks/session.rs#L56) | `SessionEnd` で該当するセッション状態の削除を試み、終了を記録する。過去のイベント記録は残る。 |
+| 開始時 [L55](../../crates/codex-harness/src/hooks/session.rs#L55) | Git の位置、名前、ブランチ、別の作業ツリーかを調べる。検証先も解決し、セッション用の状態を新しく作る。保存に失敗すると警告。 |
+| `VERIFY_CONTRACT_FOUND` [L76](../../crates/codex-harness/src/hooks/session.rs#L76) | 検査ファイルが存在する。中身がひな型であっても、ここでは存在すると数える。 |
+| `NO_VERIFY_CONTRACT` [L77](../../crates/codex-harness/src/hooks/session.rs#L77) | 対象はあるが入口が見つからない。実際の試験コマンドがどこにあるかは別に調べる。 |
+| `NOT_A_GIT_REPO` [L75](../../crates/codex-harness/src/hooks/session.rs#L75) | 検証対象として認識できる Git がない。単独の資料作成などでも起きる。 |
+| 対象のエラー [L68](../../crates/codex-harness/src/hooks/session.rs#L68) | `INVALID_VERIFY_TARGET` または `GIT_STATUS_FAILED` なら警告。開始の決定は `allow`。この時点では検査を実行しない。 |
+| 終了時 [L116](../../crates/codex-harness/src/hooks/session.rs#L116) | `SessionEnd` で該当するセッション状態の削除を試み、終了を記録する。過去のイベント記録は残る。 |
 
 `Stop` は応答の区切り、`SessionEnd` はセッションの終了。質問を続ける間は、同じセッションで複数の Stop が起こりえます。
 
@@ -193,10 +193,10 @@
 | --- | --- |
 | 01　規則 [L20](../../crates/codex-harness/src/hooks/pre_tool.rs#L20) | 読めない場合は `POLICY_LOAD_FAILED` で終了 2。まず設定を診断する。 |
 | 02　パス [L43](../../crates/codex-harness/src/hooks/pre_tool.rs#L43) | 直接渡された読み書き先やパッチの候補を照合。`PROTECTED_PATH` なら、実データを含まないひな型などで目的を果たせるか検討。 |
-| 03　取得と実行 [L140](../../crates/codex-harness/src/hooks/pre_tool.rs#L140) | `DANGEROUS_PIPE_TO_SHELL` は外部から取った内容をそのまま処理系へ渡す形。`DANGEROUS_PROCESS_SUBSTITUTION` は取得内容をプロセス置換で実行する形。出所と内容を確認する。 |
-| 04　引数 [L409](../../crates/codex-harness/src/hooks/pre_tool.rs#L409) | 引用符、区切り、入れ子のコマンドを考慮して分解。リダイレクト、代入の右辺、短いスクリプト中のパス候補にも保護規則を当てる。 |
-| 05　実行内容 [L200](../../crates/codex-harness/src/hooks/pre_tool.rs#L200) | `DANGEROUS_EVAL` は文字列を命令として評価する処理。`DANGEROUS_RM_RF` は再帰と強制を兼ねた削除。対象を特定できる安全な作業に切り分ける。 |
-| 06　Git [L224](../../crates/codex-harness/src/hooks/pre_tool.rs#L224) | 一括追加、フックを飛ばす操作、保護ブランチへのコミットを調べる。該当なしならこのフックでは `allow`。 |
+| 03　取得と実行 [L179](../../crates/codex-harness/src/hooks/pre_tool.rs#L179) | `DANGEROUS_PIPE_TO_SHELL` は外部から取った内容をそのまま処理系へ渡す形。`DANGEROUS_PROCESS_SUBSTITUTION` は取得内容をプロセス置換で実行する形。出所と内容を確認する。 |
+| 04　引数 [L448](../../crates/codex-harness/src/hooks/pre_tool.rs#L448) | 引用符、区切り、入れ子のコマンドを考慮して分解。リダイレクト、代入の右辺、短いスクリプト中のパス候補にも保護規則を当てる。 |
+| 05　実行内容 [L239](../../crates/codex-harness/src/hooks/pre_tool.rs#L239) | `DANGEROUS_EVAL` は文字列を命令として評価する処理。`DANGEROUS_RM_RF` は再帰と強制を兼ねた削除。対象を特定できる安全な作業に切り分ける。 |
+| 06　Git [L263](../../crates/codex-harness/src/hooks/pre_tool.rs#L263) | 一括追加、フックを飛ばす操作、保護ブランチへのコミットを調べる。該当なしならこのフックでは `allow`。 |
 
 コマンドは文字列として点検します。環境変数の展開結果や実行先プログラムの挙動をすべて再現する処理ではありません。
 
@@ -240,14 +240,14 @@
 | 項目 | どう読むか |
 | --- | --- |
 | ブランチ名 [L30](../../codex/harness-policy.toml#L30) | `protected_branches` は `main`、`master`、`production`。完全一致で比較する。作業用のブランチと、送り先のブランチを取り違えない。 |
-| `forbid_no_verify` [L268](../../crates/codex-harness/src/hooks/pre_tool.rs#L268) | `GIT_NO_VERIFY`。フックを飛ばす指定を検出。コミットでは短い指定も調べ、メッセージやファイル名を取るオプションの値は区別する。 |
-| `forbid_add_all` [L299](../../crates/codex-harness/src/hooks/pre_tool.rs#L299) | `GIT_ADD_ALL`。全体の追加や現在地を丸ごと追加する指定を検出。必要なファイルを個別に選び、ステージ済み差分を再確認する。 |
-| `forbid_commit_on_protected_branch` [L317](../../crates/codex-harness/src/hooks/pre_tool.rs#L317) | `PROTECTED_BRANCH_COMMIT`。対象の作業場所で保護ブランチに直接コミットしようとすると遮断。作業用のブランチで進める。 |
-| コマンドの読み方 [L229](../../crates/codex-harness/src/hooks/pre_tool.rs#L229) | 先頭の環境変数指定や一部の補助コマンドを考慮。Git の `-C` を見て作業場所を組み立て、値を取るオプションを読み分ける。 |
+| `forbid_no_verify` [L307](../../crates/codex-harness/src/hooks/pre_tool.rs#L307) | `GIT_NO_VERIFY`。フックを飛ばす指定を検出。コミットでは短い指定も調べ、メッセージやファイル名を取るオプションの値は区別する。 |
+| `forbid_add_all` [L338](../../crates/codex-harness/src/hooks/pre_tool.rs#L338) | `GIT_ADD_ALL`。全体の追加や現在地を丸ごと追加する指定を検出。必要なファイルを個別に選び、ステージ済み差分を再確認する。 |
+| `forbid_commit_on_protected_branch` [L356](../../crates/codex-harness/src/hooks/pre_tool.rs#L356) | `PROTECTED_BRANCH_COMMIT`。対象の作業場所で保護ブランチに直接コミットしようとすると遮断。作業用のブランチで進める。 |
+| コマンドの読み方 [L268](../../crates/codex-harness/src/hooks/pre_tool.rs#L268) | 先頭の環境変数指定や一部の補助コマンドを考慮。Git の `-C` を見て作業場所を組み立て、値を取るオプションを読み分ける。 |
 
 `git push` や履歴の強制変更には、常設指示や CLI の規則も関わります。実行前フックが検査する項目と、規則ファイルの項目は一致しません。
 
-**原文**　[`harness-policy.toml L29`](../../codex/harness-policy.toml#L29) · [`pre_tool.rs L224`](../../crates/codex-harness/src/hooks/pre_tool.rs#L224)
+**原文**　[`harness-policy.toml L29`](../../codex/harness-policy.toml#L29) · [`pre_tool.rs L263`](../../crates/codex-harness/src/hooks/pre_tool.rs#L263)
 
 [この章の先頭へ](#chapter)
 
@@ -265,7 +265,7 @@
 | `workdir` が `..`、Git の引数が `-C release -C src` | 親フォルダーから `release/src` へ順に進む | `src` が `release` の一部なら `main` のため止まる。 |
 
 1. [実行場所を決める処理](../../crates/codex-harness/src/hooks/mod.rs#L422) は、空の `workdir` や文字列以外の値を無視します。引数全体が JSON 文字列なら、読み取れたオブジェクトを使います。
-2. [ブランチを調べる処理](../../crates/codex-harness/src/hooks/pre_tool.rs#L224) は、実行場所を起点に Git の `-C` を左から適用します。途中で絶対パスが出たら、その場所から続けます。
+2. [ブランチを調べる処理](../../crates/codex-harness/src/hooks/pre_tool.rs#L263) は、実行場所を起点に Git の `-C` を左から適用します。途中で絶対パスが出たら、その場所から続けます。
 3. [応答を終えるときの検証](stop.md#try-stop) は、会話の `cwd` から対象を選びます。別のリポジトリで作業した場合は、その変更も検証されたかを個別に確認してください。
 
 **関連**　[記録に残る場所](telemetry.md#log) · [判定の回帰テスト](tests.md#guard-cases)
@@ -410,4 +410,4 @@
 
 ---
 
-[← 13 のスキルと依頼文](skills.md) · [目次](README.md) · [プロジェクトの検証設定 →](project.md)
+[← 14 のスキルと依頼文](skills.md) · [目次](README.md) · [プロジェクトの検証設定 →](project.md)

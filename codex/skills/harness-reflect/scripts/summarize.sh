@@ -2,7 +2,14 @@
 set -euo pipefail
 
 DAYS="${1:-30}"
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)"
+ROOT="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)"
+if [[ "${2:-}" == --sol && $# == 2 ]]; then
+  exec python3 -I "$ROOT/codex/skills/sol/scripts/bridge.py" reflect --days "$DAYS"
+fi
+if [[ $# -gt 1 ]]; then
+  echo 'usage: summarize.sh [DAYS [--sol]]' >&2
+  exit 2
+fi
 if [ -f "$ROOT/.codex-plugin/plugin.json" ]; then
   exec "$ROOT/bin/harness" telemetry summary --days "$DAYS"
 fi

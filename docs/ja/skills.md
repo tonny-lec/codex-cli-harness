@@ -2,9 +2,9 @@
 
 <a name="chapter"></a>
 
-# 04　13 のスキルと依頼文
+# 04　14 のスキルと依頼文
 
-`$` から始まる依頼文は Codex の入力欄に送ります。**公開版 v0.2.0 は従来の 12 件、ソース版は take-the-helm を含む 13 件です。** たとえば `$harness:project-init` で検査の設定を依頼できます。従来の一括導入では、各見出しにある `$project-init` のように `harness:` を外します。
+`$` から始まる依頼文は Codex の入力欄に送ります。**公開版 v0.2.0 は従来の 12 件、ソース版は Sol 連携と take-the-helm を含む 14 件です。** たとえば `$harness:project-init` で検査の設定を依頼できます。従来の一括導入では、各見出しにある `$project-init` のように `harness:` を外します。
 
 <a name="skill-choice"></a>
 
@@ -14,6 +14,7 @@
 
 | 入力する名前 | 呼び方 | 仕事 |
 | --- | --- | --- |
+| [`$sol`](#s-sol) | 条件付きの候補 | 有効化した親で技術作業を委譲する。診断や設定は依頼時のみ |
 | [`$take-the-helm`](../../codex/skills/take-the-helm/SKILL.md) | 明示 | 目的と実装を照らし、承認した作り込みだけを削る |
 | [`$grill-spec`](#s-grill-spec) | 候補 | 要件のあいまいさを解く |
 | [`$plan-change`](#s-plan-change) | 候補 | 変更の計画を立てる |
@@ -28,11 +29,19 @@
 | [`$engineering-theories`](#s-engineering-theories) | 明示 | 判断の根拠と反証を選ぶ |
 | [`$harness-reflect`](#s-harness-reflect) | 明示 | ハーネス自体を点検する |
 
-`agents/openai.yaml` の `allow_implicit_invocation: false` がある 6 件は明示指定です。候補の 6 件も名前で頼めます。案件のひな型にある `verify-app` は別枠です。
+`agents/openai.yaml` の `allow_implicit_invocation: false` がある 6 件は明示指定です。残りのスキルも名前で頼めます。案件のひな型にある `verify-app` は別枠です。
 
 **原文**　[`codex/AGENTS.md`](../../codex/AGENTS.md) · [`why/agents/openai.yaml`](../../codex/skills/why/agents/openai.yaml)
 
 **関連**　[アプリまで動かす場合](project.md#appcheck)
+
+<a name="s-sol"></a>
+
+## `$sol`　技術作業を委譲する
+
+> `$harness:sol` このプロジェクトで利用できるか診断してください。まだ有効化しないでください。
+
+[有効化した親](sol.md#modes)では開発用スキルを判断の手順として使い、技術調査・実装・候補検査・独立レビューを Sol に委譲します。計画と実行の承認は別です。候補のない読み取りレビューは承認された入力の調査で扱い、レビュー用に実装を開始しません。[操作例](sol.md#commands) · [スキル本文](../../codex/skills/sol/SKILL.md)
 
 <a name="s-grill-spec"></a>
 
@@ -207,7 +216,7 @@
 | 差分の読み方 | 関数の引数、戻り値の形、失敗の返し方、ファイル書き込みなどの副作用から変更点を取り出す。 |
 | 検索の続き | 名前検索で見えにくい JSON や TOML のキー、辞書、引数、環境変数、データベース列、保存と復元の処理を追う。 |
 | 同種の利用側 | 対になる入力側と出力側、同じデータを読むほかの機能をたどる。書き込みが成功しても古い読み手で失敗する可能性がある。 |
-| 決め手 | 安全を示すため必ず成り立つべき条件を一つ、または壊れる具体例を選ぶ。例は「旧形式の行も同じ結果へ集計される」。 |
+| 決め手 | 影響がある境界ごとに守る条件と壊れる具体例を選ぶ。例は「旧形式の行も同じ結果へ集計される」。 |
 | 実際に確かめる | 本物の処理を通る試験や再現コマンドを実行。暗黙の変化、確認した危険、問題がなかった範囲をファイル・行とともに示す。 |
 
 実行で証明できなければ `UNPROVEN` と記し、何が欠けているかを示します。
@@ -305,7 +314,9 @@
 
 **原文**　[`harness-reflect/SKILL.md`](../../codex/skills/harness-reflect/SKILL.md) · [`harness-reflect/agents/openai.yaml`](../../codex/skills/harness-reflect/agents/openai.yaml) · [`summarize.sh`](../../codex/skills/harness-reflect/scripts/summarize.sh)
 
-**関連**　[集計結果の各項目](telemetry.md#summary)
+Sol が有効な場所では `scripts/summarize.sh 30 --sol` で導入先全体のフックと対象ルートの案件を分けて集計できます。連携時はプラグイン同梱の実行ファイルか、一括導入の `CODEX_HARNESS_BIN`（既定 `~/.local/bin/codex-harness`）を使います。PATH の探索は単独の集計だけです。既定は読み取り専用の提案です。期間・母数・未取得項目を明示し、変更は承認後に限ります。
+
+**関連**　[集計結果の各項目](telemetry.md#summary) · [Sol の分析](telemetry.md#sol-reflection)
 
 [この章の先頭へ](#chapter)
 

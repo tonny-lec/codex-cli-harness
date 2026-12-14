@@ -7,6 +7,7 @@
 関数名から定義行へ移動できます。同じ名前の関数は型、対象 OS、ファイルで区別します。[試験名と検査内容](tests.md) も参照してください。
 
 - [プログラムの入口と会話の処理](#fn-dispatch)
+- [Sol との連携](#fn-sol)
 - [プラグインの管理と検査の提案](#fn-install)
 - [共通の入出力と状態](#fn-mod-1)
 - [ツール実行前の解析](#fn-pre_tool-1)
@@ -32,9 +33,9 @@
 | --- | --- |
 | `main.rs`<br>`main` [L9](../../crates/codex-harness/src/main.rs#L9) | 引数を読み、各コマンドに振り分け、フックの異常を捕捉して終了値を返す。 |
 | `lib.rs`<br>`resolve_codex_home` [L15](../../crates/codex-harness/src/lib.rs#L15) | 指定引数、環境変数、標準の場所の順で設定ルートを決める。 |
-| `cli.rs`<br>`as_str` [L68](../../crates/codex-harness/src/cli.rs#L68) | フックの種類を記録用の正式なイベント名に変換する。 |
-| `session.rs`<br>`handle_start` [L11](../../crates/codex-harness/src/hooks/session.rs#L11) | Git と検査入口を調べ、会話の初期状態を記録する。 |
-| `session.rs`<br>`handle_end` [L56](../../crates/codex-harness/src/hooks/session.rs#L56) | 会話の状態ファイルの削除を試み、終了を記録する。 |
+| `cli.rs`<br>`as_str` [L70](../../crates/codex-harness/src/cli.rs#L70) | フックの種類を記録用の正式なイベント名に変換する。 |
+| `session.rs`<br>`handle_start` [L55](../../crates/codex-harness/src/hooks/session.rs#L55) | Git と検査入口を調べ、会話の初期状態を記録する。 |
+| `session.rs`<br>`handle_end` [L116](../../crates/codex-harness/src/hooks/session.rs#L116) | 会話の状態ファイルの削除を試み、終了を記録する。 |
 | `permission.rs`<br>`handle` [L11](../../crates/codex-harness/src/hooks/permission.rs#L11) | 承認への注意を OS に通知し、その成否を記録する。 |
 | `prompt.rs`<br>`handle` [L16](../../crates/codex-harness/src/hooks/prompt.rs#L16) | 秘密を検出して遮断し、必要なときは質問への応じ方を補足する。 |
 | `prompt.rs`<br>`record_prompt` [L101](../../crates/codex-harness/src/hooks/prompt.rs#L101) | 会話の回数を更新し、過去の回答の有無と合わせて続きか判断する。 |
@@ -42,9 +43,26 @@
 
 **原文**　[`main.rs`](../../crates/codex-harness/src/main.rs) · [`lib.rs`](../../crates/codex-harness/src/lib.rs) · [`cli.rs`](../../crates/codex-harness/src/cli.rs) · [`session.rs`](../../crates/codex-harness/src/hooks/session.rs) · [`permission.rs`](../../crates/codex-harness/src/hooks/permission.rs) · [`prompt.rs`](../../crates/codex-harness/src/hooks/prompt.rs)
 
-**関連**　[10 個のコマンドを区別する](cli.md#commands) · [最初の依頼と、続きの質問](hooks.md#prompt)
+**関連**　[ソース版の 11 コマンドを区別する](cli.md#commands) · [最初の依頼と、続きの質問](hooks.md#prompt)
 
 [この章の先頭へ](#chapter)
+
+<a name="fn-sol"></a>
+
+## Sol との連携
+
+[設計と判断の根拠](sol-evaluation.md#design) · [回帰試験](tests.md#sol-tests) · [公開 CLI の扱い](sol.md#commands)
+
+| 定義 | 確認できること |
+| --- | --- |
+| [`sol_worker`](../../crates/codex-harness/src/hooks/session.rs#L11)・[`sol_enabled`](../../crates/codex-harness/src/hooks/session.rs#L23)・[`role`](../../crates/codex-harness/src/hooks/session.rs#L41) | 起動した場所、子の目印、登録の有無から案内と記録の種類を決める。 |
+| [`sol_guard`](../../crates/codex-harness/src/hooks/pre_tool.rs#L141)・[`Client.guard`](../../codex/skills/sol/scripts/protocol.py#L300) | ファイル名、入力と検査コマンドを既存ポリシーに照らす。 |
+| [`dispatch`](../../codex/skills/sol/scripts/bridge.py#L311)・[`setup`](../../codex/skills/sol/scripts/bridge.py#L257)・[`effect`](../../codex/skills/sol/scripts/bridge.py#L148) | 操作を選び、設定、承認対象、入力と応答を照合する。 |
+| [`Client.call`](../../codex/skills/sol/scripts/protocol.py#L333)・[`admit`](../../codex/skills/sol/scripts/budget.py#L61)・[`lease`](../../codex/skills/sol/scripts/budget.py#L102) | 公開 JSON と終了値、試行枠、同時に実行してよい範囲を確認する。 |
+| [`screen_review`](../../codex/skills/sol/scripts/acceptance.py#L135)・[`apply`](../../codex/skills/sol/scripts/acceptance.py#L199) | レビューに渡すパッチを点検する。適用時は対象と証拠を照合し、原本の結果を別途記録する。 |
+| [`dashboard`](../../codex/skills/sol/scripts/dashboard.py#L202)・[`details`](../../codex/skills/sol/scripts/dashboard.py#L75)・[`reflect`](../../codex/skills/sol/scripts/reflection.py#L186) | 進捗、再開時の判断材料、期間内の集計を読み取る。 |
+| [`recording_disabled`](../../crates/codex-harness/src/telemetry.rs#L82)・[`append_for_role`](../../crates/codex-harness/src/telemetry.rs#L92)・[`report`](../../crates/codex-harness/src/telemetry.rs#L230) | 記録の停止、役割別保存、集計の分母と欠測を扱う。 |
+| [`plugin`](../../scripts/package.py#L48) | 配布に含めるファイルと明示指定した開発用ファイルを選ぶ。 |
 
 <a name="fn-install"></a>
 
@@ -96,12 +114,12 @@
 
 | [`scripts/package.py`](../../scripts/package.py) の関数 | 何をするか |
 | --- | --- |
-| `dump` [L21](../../scripts/package.py#L21) | 日本語をそのまま読める JSON に整える。 |
-| `catalog` [L25](../../scripts/package.py#L25) | 完全なコミット ID を確認して [配布元の一覧](../../.agents/plugins/marketplace.json) を作る。 |
-| `copy` [L36](../../scripts/package.py#L36) | 通常ファイルだけをコピーし、実行するものにだけ実行権を付ける。 |
-| `plugin` [L44](../../scripts/package.py#L44) | フックの呼び出し先を変換し、スキル、ひな型、実行ファイル、ライセンスを集める。 |
-| `archive` [L91](../../scripts/package.py#L91) | OS と CPU 別のアーカイブを作り、SHA-256 とファイル名を出力する。 |
-| `main` [L110](../../scripts/package.py#L110) | 作成対象を選び、配布先の識別名と実行ファイルの組を確認する。 |
+| `dump` [L25](../../scripts/package.py#L25) | 日本語をそのまま読める JSON に整える。 |
+| `catalog` [L29](../../scripts/package.py#L29) | 完全なコミット ID を確認して [配布元の一覧](../../.agents/plugins/marketplace.json) を作る。 |
+| `copy` [L40](../../scripts/package.py#L40) | 通常ファイルだけをコピーし、実行するものにだけ実行権を付ける。 |
+| `plugin` [L48](../../scripts/package.py#L48) | フックの呼び出し先を変換し、スキル、ひな型、実行ファイル、ライセンスを集める。 |
+| `archive` [L103](../../scripts/package.py#L103) | OS と CPU 別のアーカイブを作り、SHA-256 とファイル名を出力する。 |
+| `main` [L122](../../scripts/package.py#L122) | 作成対象を選び、配布先の識別名と実行ファイルの組を確認する。 |
 
 <a name="fn-mod-1"></a>
 
@@ -163,16 +181,16 @@
 | `block_and_log` [L97](../../crates/codex-harness/src/hooks/pre_tool.rs#L97) | 遮断理由を記録し、終了 2 を返す。 |
 | `pipe_to_shell_regex` [L123](../../crates/codex-harness/src/hooks/pre_tool.rs#L123) | 取得した内容を直接処理系へ送る形を探す正規表現を用意する。 |
 | `proc_sub_regex` [L133](../../crates/codex-harness/src/hooks/pre_tool.rs#L133) | 遠隔の内容をプロセス置換で実行する形を調べる。 |
-| `inspect_command` [L140](../../crates/codex-harness/src/hooks/pre_tool.rs#L140) | コマンド全体と個々の区間で禁止される操作を探す。 |
-| `inspect_git_command` [L224](../../crates/codex-harness/src/hooks/pre_tool.rs#L224) | Git の `-C` を左から順に適用し、サブコマンド、フックや追加範囲、保護ブランチを確認する。 |
-| `short_flag_contains` [L338](../../crates/codex-harness/src/hooks/pre_tool.rs#L338) | 短いオプションの組に調べたい文字が含まれるか確かめる。 |
-| `is_rm_rf` [L342](../../crates/codex-harness/src/hooks/pre_tool.rs#L342) | 削除に再帰と強制の両指定があるか調べる。 |
-| `is_env_assignment` [L366](../../crates/codex-harness/src/hooks/pre_tool.rs#L366) | コマンド先頭の変数代入らしい語を識別する。 |
-| `is_transparent_wrapper` [L375](../../crates/codex-harness/src/hooks/pre_tool.rs#L375) | 命令本体に先行する一部の補助コマンドを識別する。 |
-| `extract_path_candidates_from_token` [L383](../../crates/codex-harness/src/hooks/pre_tool.rs#L383) | 引数、代入、リダイレクト、短い式からパス候補を取り出す。 |
-| `collect_command_segments` [L409](../../crates/codex-harness/src/hooks/pre_tool.rs#L409) | 引用や区切り、入れ子を考慮してコマンドを区間と語に分ける。 |
-| `extract_paren_subshell` [L534](../../crates/codex-harness/src/hooks/pre_tool.rs#L534) | 丸かっこで囲まれた子コマンドの範囲を求める。 |
-| `extract_backtick_subshell` [L557](../../crates/codex-harness/src/hooks/pre_tool.rs#L557) | バッククォートに囲まれた子コマンドの範囲を求める。 |
+| `inspect_command` [L179](../../crates/codex-harness/src/hooks/pre_tool.rs#L179) | コマンド全体と個々の区間で禁止される操作を探す。 |
+| `inspect_git_command` [L263](../../crates/codex-harness/src/hooks/pre_tool.rs#L263) | Git の `-C` を左から順に適用し、サブコマンド、フックや追加範囲、保護ブランチを確認する。 |
+| `short_flag_contains` [L377](../../crates/codex-harness/src/hooks/pre_tool.rs#L377) | 短いオプションの組に調べたい文字が含まれるか確かめる。 |
+| `is_rm_rf` [L381](../../crates/codex-harness/src/hooks/pre_tool.rs#L381) | 削除に再帰と強制の両指定があるか調べる。 |
+| `is_env_assignment` [L405](../../crates/codex-harness/src/hooks/pre_tool.rs#L405) | コマンド先頭の変数代入らしい語を識別する。 |
+| `is_transparent_wrapper` [L414](../../crates/codex-harness/src/hooks/pre_tool.rs#L414) | 命令本体に先行する一部の補助コマンドを識別する。 |
+| `extract_path_candidates_from_token` [L422](../../crates/codex-harness/src/hooks/pre_tool.rs#L422) | 引数、代入、リダイレクト、短い式からパス候補を取り出す。 |
+| `collect_command_segments` [L448](../../crates/codex-harness/src/hooks/pre_tool.rs#L448) | 引用や区切り、入れ子を考慮してコマンドを区間と語に分ける。 |
+| `extract_paren_subshell` [L573](../../crates/codex-harness/src/hooks/pre_tool.rs#L573) | 丸かっこで囲まれた子コマンドの範囲を求める。 |
+| `extract_backtick_subshell` [L596](../../crates/codex-harness/src/hooks/pre_tool.rs#L596) | バッククォートに囲まれた子コマンドの範囲を求める。 |
 
 **原文**　[`pre_tool.rs`](../../crates/codex-harness/src/hooks/pre_tool.rs)
 
@@ -215,14 +233,14 @@
 | `legacy_test_regex` [L41](../../crates/codex-harness/src/hooks/stop.rs#L41) | legacy で外側へ置く試験ファイル名やディレクトリを判別する。 |
 | `handle` [L53](../../crates/codex-harness/src/hooks/stop.rs#L53) | 再入、検証先、差分、入口、実行、前後の照合を順に判断する。 |
 | `finish` [L247](../../crates/codex-harness/src/hooks/stop.rs#L247) | 判断、理由、検査結果をまとめ、記録失敗なら警告を追加する。 |
-| `unconfigured` [L278](../../crates/codex-harness/src/hooks/stop.rs#L278) | 未設定を通知し、回数をリセットして作業の続行を要求せず返す。 |
-| `warn` [L289](../../crates/codex-harness/src/hooks/stop.rs#L289) | 警告を標準エラーに載せ、終了を認める。 |
-| `block` [L298](../../crates/codex-harness/src/hooks/stop.rs#L298) | 停止回数を保存し、差し戻すか上限や保存失敗で解放するか決める。 |
-| `inspect_repo_stop_guard` [L333](../../crates/codex-harness/src/hooks/stop.rs#L333) | 各開発先の新規ファイル名と追加行を点検し、違反の説明を作る。 |
-| `is_harness_pollution_path` [L423](../../crates/codex-harness/src/hooks/stop.rs#L423) | 外側に配置すべきファイル名・ディレクトリかを判断する。 |
-| `is_code_path` [L440](../../crates/codex-harness/src/hooks/stop.rs#L440) | 拡張子で追加行を検査するコードかを判別する。 |
-| `collect_added_lines_by_file` [L447](../../crates/codex-harness/src/hooks/stop.rs#L447) | HEAD からの差分と、初回・未追跡の本文をファイル別に集める。 |
-| `reset_stop_blocks` [L518](../../crates/codex-harness/src/hooks/stop.rs#L518) | 既存の停止回数と直近の検査エラーを消して保存を試みる。 |
+| `unconfigured` [L279](../../crates/codex-harness/src/hooks/stop.rs#L279) | 未設定を通知し、回数をリセットして作業の続行を要求せず返す。 |
+| `warn` [L290](../../crates/codex-harness/src/hooks/stop.rs#L290) | 警告を標準エラーに載せ、終了を認める。 |
+| `block` [L299](../../crates/codex-harness/src/hooks/stop.rs#L299) | 停止回数を保存し、差し戻すか上限や保存失敗で解放するか決める。 |
+| `inspect_repo_stop_guard` [L334](../../crates/codex-harness/src/hooks/stop.rs#L334) | 各開発先の新規ファイル名と追加行を点検し、違反の説明を作る。 |
+| `is_harness_pollution_path` [L424](../../crates/codex-harness/src/hooks/stop.rs#L424) | 外側に配置すべきファイル名・ディレクトリかを判断する。 |
+| `is_code_path` [L441](../../crates/codex-harness/src/hooks/stop.rs#L441) | 拡張子で追加行を検査するコードかを判別する。 |
+| `collect_added_lines_by_file` [L448](../../crates/codex-harness/src/hooks/stop.rs#L448) | HEAD からの差分と、初回・未追跡の本文をファイル別に集める。 |
+| `reset_stop_blocks` [L519](../../crates/codex-harness/src/hooks/stop.rs#L519) | 既存の停止回数と直近の検査エラーを消して保存を試みる。 |
 
 **原文**　[`stop.rs L2`](../../crates/codex-harness/src/hooks/stop.rs#L2)
 
@@ -323,12 +341,12 @@
 
 | 関数・メソッド | 何をするか |
 | --- | --- |
-| `append_event` [L64](../../crates/codex-harness/src/telemetry.rs#L64) | 記録を伏せ字処理し、月ごとのファイルへ 1 行を追記する。 |
-| `outcome` [L130](../../crates/codex-harness/src/telemetry.rs#L130) | 現行と旧形式の情報を 5 種類の検査結果へ分類する。 |
-| `summarize` [L154](../../crates/codex-harness/src/telemetry.rs#L154) | 指定期間の記録を読み、種類・決定・理由・検査結果を集計する。 |
-| `cmd_summary` [L251](../../crates/codex-harness/src/telemetry.rs#L251) | 集計結果をテキストまたは JSON で表示し、終了値を返す。 |
-| `extract_year_month` [L303](../../crates/codex-harness/src/telemetry.rs#L303) | 記録時刻から年と月を取り、必要なときは現在月を使う。 |
-| `test_policy` [L323](../../crates/codex-harness/src/telemetry.rs#L323) | 試験用。イベントの保存と伏せ字を検査するための規則を返す。 |
+| `append_event` [L88](../../crates/codex-harness/src/telemetry.rs#L88) | 記録を伏せ字処理し、月ごとのファイルへ 1 行を追記する。 |
+| `outcome` [L169](../../crates/codex-harness/src/telemetry.rs#L169) | 現行と旧形式の情報を 5 種類の検査結果へ分類する。 |
+| `summarize` [L226](../../crates/codex-harness/src/telemetry.rs#L226) | 指定期間の記録を読み、種類・決定・理由・検査結果を集計する。 |
+| `cmd_summary` [L400](../../crates/codex-harness/src/telemetry.rs#L400) | 集計結果をテキストまたは JSON で表示し、終了値を返す。 |
+| `extract_year_month` [L475](../../crates/codex-harness/src/telemetry.rs#L475) | 記録時刻から年と月を取り、必要なときは現在月を使う。 |
+| `test_policy` [L494](../../crates/codex-harness/src/telemetry.rs#L494) | 試験用。イベントの保存と伏せ字を検査するための規則を返す。 |
 
 **原文**　[`telemetry.rs`](../../crates/codex-harness/src/telemetry.rs)
 

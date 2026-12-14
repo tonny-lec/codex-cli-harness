@@ -1,16 +1,8 @@
 ---
 name: why
-description: >
-  Answer "why is this built this way?" strictly from primary git history, blame, commit messages, PR notes, and ADRs—never guessing intent from current source code alone.
-  Use when investigating historical design decisions, threshold choices, or legacy constraints.
-  Do NOT use for tracing current runtime behavior or modifying code.
+description: Explain historical design decisions, thresholds and constraints from primary records.
 ---
 
-# Why
+# Trace a decision
 
-Answer design, specification, and threshold questions from the historical record, not by guessing from current code.
-
-## Workflow
-1. Run `git log -S <symbol>`, `git log -L <start>,<end>:<file>`, or `git blame` on target lines and inspect any ADRs or design docs in the repository.
-2. Quote the relevant commit SHA, author note, or ADR excerpt that explains why the choice was made.
-3. Explicitly separate cited primary records from any inference, and state clearly what the historical record does not answer.
+Use `git log -S`, `git log -L` and `git blame` to find relevant commits. Check design records and available PR notes. Cite the SHA or document and the statement that supports the rationale. Label inferences and gaps. Current behavior alone cannot establish intent. Keep the investigation read-only.
