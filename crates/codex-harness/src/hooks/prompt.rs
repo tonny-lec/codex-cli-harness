@@ -10,7 +10,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-const FOLLOWUP_STANCE_CONTEXT: &str = "Questions and doubts are not edit requests. Recheck primary evidence. Keep supported conclusions, correct proven errors, and apply new constraints only where relevant. / 質問と変更依頼を区別し、根拠を再確認する。";
+const FOLLOWUP_STANCE_CONTEXT: &str = "Questions or doubts alone authorize no edits. Recheck primary evidence. Keep supported conclusions, correct errors and honor new requirements. / 疑問と変更依頼を区別する。";
 
 /// Handle `UserPromptSubmit`: fail-closed on policy load and secrets, then inject Turn 2+ non-sycophancy stance context.
 pub fn handle(input: &HookInput, codex_home: &Path, started: Instant) -> HookOutput {

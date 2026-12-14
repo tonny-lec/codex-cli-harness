@@ -2,7 +2,7 @@ use crate::policy::Policy;
 use crate::redact::redact_text;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -59,9 +59,45 @@ pub struct TelemetrySummary {
     pub permission_requests_by_tool: BTreeMap<String, usize>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, Eq, PartialEq, Ord, PartialOrd)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Role {
+    Standalone,
+    SolParent,
+    SolWorker,
+    CodexSubagent,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Entry {
+    #[serde(flatten)]
+    event: TelemetryEvent,
+    #[serde(default)]
+    role: Role,
+}
+
+fn recording_disabled() -> bool {
+    std::env::var_os("CODEX_HARNESS_NO_TELEMETRY").is_some_and(|v| v == "1")
+}
+
 /// Append a redacted `TelemetryEvent` as a single JSON line to
 /// `<codex_home>/telemetry/events-YYYY-MM.jsonl` (dir 0700, file 0600 on Unix).
 pub fn append_event(codex_home: &Path, ev: &TelemetryEvent, policy: &Policy) -> Result<(), String> {
+    append_for_role(codex_home, ev, policy, Role::Unknown)
+}
+
+pub(crate) fn append_for_role(
+    codex_home: &Path,
+    ev: &TelemetryEvent,
+    policy: &Policy,
+    role: Role,
+) -> Result<(), String> {
+    if recording_disabled() {
+        return Ok(());
+    }
     let dir = codex_home.join("telemetry");
     fs::create_dir_all(&dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
     #[cfg(unix)]
@@ -101,8 +137,11 @@ pub fn append_event(codex_home: &Path, ev: &TelemetryEvent, policy: &Policy) -> 
     let month_key = extract_year_month(&sanitized.ts);
     let file_path = dir.join(format!("events-{month_key}.jsonl"));
 
-    let mut line = serde_json::to_string(&sanitized)
-        .map_err(|e| format!("failed to serialize telemetry event: {e}"))?;
+    let mut line = serde_json::to_string(&Entry {
+        event: sanitized,
+        role,
+    })
+    .map_err(|e| format!("failed to serialize telemetry event: {e}"))?;
     line.push('\n');
 
     let mut opts = OpenOptions::new();
@@ -150,29 +189,88 @@ fn outcome(reason: &str, verification: Option<&Verification>) -> &'static str {
     }
 }
 
-/// Summarize telemetry JSONL files from the past `days` days.
+#[derive(Default, Serialize)]
+struct Coverage {
+    state: &'static str,
+    files: usize,
+    invalid: usize,
+    future: usize,
+    older: usize,
+    duplicates: usize,
+    recording_disabled: bool,
+}
+
+#[derive(Serialize)]
+struct Timings {
+    count: usize,
+    total: u128,
+    p50: u64,
+    p90: u64,
+}
+
+#[derive(Serialize)]
+struct Report {
+    #[serde(flatten)]
+    totals: TelemetrySummary,
+    from_utc: String,
+    to_utc: String,
+    coverage: Coverage,
+    by_role: BTreeMap<Role, usize>,
+    blocks_by_role: BTreeMap<Role, usize>,
+    events_by_role: BTreeMap<Role, BTreeMap<String, usize>>,
+    verification_by_role: BTreeMap<Role, BTreeMap<String, usize>>,
+    duration_ms: BTreeMap<String, Timings>,
+}
+
+/// Keep the public totals API. The command also reports coverage and role breakdowns.
 pub fn summarize(codex_home: &Path, days: u32) -> Result<TelemetrySummary, String> {
+    report(codex_home, days).map(|r| r.totals)
+}
+
+fn report(codex_home: &Path, days: u32) -> Result<Report, String> {
     let dir = codex_home.join("telemetry");
-    let mut summary = TelemetrySummary {
-        days,
-        ..TelemetrySummary::default()
+    let end = Utc::now();
+    let cutoff = Duration::try_days(i64::from(days))
+        .and_then(|span| end.checked_sub_signed(span))
+        .ok_or_else(|| "days outside the supported date range".to_string())?;
+    let mut result = Report {
+        totals: TelemetrySummary {
+            days,
+            ..Default::default()
+        },
+        from_utc: cutoff.to_rfc3339(),
+        to_utc: end.to_rfc3339(),
+        coverage: Coverage {
+            state: "unavailable",
+            recording_disabled: recording_disabled(),
+            ..Default::default()
+        },
+        by_role: BTreeMap::new(),
+        blocks_by_role: BTreeMap::new(),
+        events_by_role: BTreeMap::new(),
+        verification_by_role: BTreeMap::new(),
+        duration_ms: BTreeMap::new(),
     };
-
-    if !dir.exists() {
-        return Ok(summary);
+    if !dir.try_exists().map_err(|e| e.to_string())? {
+        return Ok(result);
     }
-
-    let cutoff = Utc::now() - Duration::days(i64::from(days));
+    let summary = &mut result.totals;
+    let coverage = &mut result.coverage;
+    let mut seen = HashSet::new();
+    let mut durations = BTreeMap::<String, Vec<u64>>::new();
     let entries =
         fs::read_dir(&dir).map_err(|e| format!("failed to read {}: {e}", dir.display()))?;
 
     let mut files = Vec::new();
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
-        if path.is_file() {
-            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                if name.starts_with("events-") && name.ends_with(".jsonl") {
+        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            if name.starts_with("events-") && name.ends_with(".jsonl") {
+                if entry.file_type().map_err(|e| e.to_string())?.is_file() {
                     files.push(path);
+                } else {
+                    coverage.invalid += 1;
                 }
             }
         }
@@ -183,23 +281,48 @@ pub fn summarize(codex_home: &Path, days: u32) -> Result<TelemetrySummary, Strin
         let file =
             fs::File::open(&path).map_err(|e| format!("failed to open {}: {e}", path.display()))?;
         let reader = BufReader::new(file);
-        for line in reader.lines() {
-            let line = match line {
-                Ok(l) => l,
-                Err(_) => continue,
-            };
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
+        coverage.files += 1;
+        for line in reader.split(b'\n') {
+            let line = line.map_err(|e| e.to_string())?;
+            if line.iter().all(u8::is_ascii_whitespace) {
                 continue;
             }
-            let Ok(ev) = serde_json::from_str::<TelemetryEvent>(trimmed) else {
+            let Ok(entry) = serde_json::from_slice::<Entry>(&line) else {
+                coverage.invalid += 1;
                 continue;
             };
-            if let Ok(parsed_ts) = DateTime::parse_from_rfc3339(&ev.ts) {
-                if parsed_ts.with_timezone(&Utc) < cutoff {
-                    continue;
-                }
+            let Ok(parsed_ts) = DateTime::parse_from_rfc3339(&entry.event.ts) else {
+                coverage.invalid += 1;
+                continue;
+            };
+            if parsed_ts < cutoff {
+                coverage.older += 1;
+                continue;
             }
+            if parsed_ts > end {
+                coverage.future += 1;
+                continue;
+            }
+            // Legacy events have no ID. Only collapse fully matching records, including timestamp.
+            if !seen.insert(serde_json::to_vec(&entry).map_err(|e| e.to_string())?) {
+                coverage.duplicates += 1;
+                continue;
+            }
+            let Entry { event: ev, role } = entry;
+            *result.by_role.entry(role).or_default() += 1;
+            if ev.decision == "block" {
+                *result.blocks_by_role.entry(role).or_default() += 1;
+            }
+            *result
+                .events_by_role
+                .entry(role)
+                .or_default()
+                .entry(ev.event.clone())
+                .or_default() += 1;
+            durations
+                .entry(ev.event.clone())
+                .or_default()
+                .push(ev.duration_ms);
 
             summary.total_events += 1;
             *summary.by_event.entry(ev.event.clone()).or_insert(0) += 1;
@@ -226,10 +349,16 @@ pub fn summarize(codex_home: &Path, days: u32) -> Result<TelemetrySummary, Strin
 
             if ev.event == "Stop" {
                 let code = ev.reason_code.unwrap_or_else(|| "UNSPECIFIED".into());
-                let result = outcome(&code, ev.verification.as_ref());
+                let verification = outcome(&code, ev.verification.as_ref());
+                *result
+                    .verification_by_role
+                    .entry(role)
+                    .or_default()
+                    .entry(verification.into())
+                    .or_default() += 1;
                 *summary
                     .verification_outcomes
-                    .entry(result.into())
+                    .entry(verification.into())
                     .or_default() += 1;
                 *summary.stop_reasons.entry(code.clone()).or_default() += 1;
                 if ev.decision == "block" {
@@ -245,14 +374,34 @@ pub fn summarize(codex_home: &Path, days: u32) -> Result<TelemetrySummary, Strin
         }
     }
 
-    Ok(summary)
+    coverage.state = if summary.total_events == 0 {
+        "unavailable"
+    } else if coverage.invalid + coverage.future > 0 || coverage.recording_disabled {
+        "partial"
+    } else {
+        "observed"
+    };
+    for (name, mut samples) in durations {
+        samples.sort_unstable();
+        let count = samples.len();
+        result.duration_ms.insert(
+            name,
+            Timings {
+                count,
+                total: samples.iter().map(|&n| u128::from(n)).sum(),
+                p50: samples[count.div_ceil(2) - 1],
+                p90: samples[(count * 9).div_ceil(10) - 1],
+            },
+        );
+    }
+    Ok(result)
 }
 
 pub fn cmd_summary(codex_home: &Path, days: u32, json: bool) -> i32 {
-    match summarize(codex_home, days) {
-        Ok(summary) => {
+    match report(codex_home, days) {
+        Ok(report) => {
             if json {
-                match serde_json::to_string_pretty(&summary) {
+                match serde_json::to_string_pretty(&report) {
                     Ok(out) => println!("{out}"),
                     Err(e) => {
                         eprintln!("codex-harness telemetry summary: failed to serialize JSON: {e}");
@@ -260,6 +409,29 @@ pub fn cmd_summary(codex_home: &Path, days: u32, json: bool) -> i32 {
                     }
                 }
             } else {
+                let summary = &report.totals;
+                println!(
+                    "UTC {} … {} ({})",
+                    report.from_utc, report.to_utc, report.coverage.state
+                );
+                if report.coverage.state == "unavailable" {
+                    println!("No valid telemetry in this window.");
+                    println!(
+                        "Invalid {}  Future {}  Older {}",
+                        report.coverage.invalid, report.coverage.future, report.coverage.older
+                    );
+                    return 0;
+                }
+                println!(
+                    "Invalid {}  Future {}  Duplicates {}",
+                    report.coverage.invalid, report.coverage.future, report.coverage.duplicates
+                );
+                for (role, count) in report.by_role {
+                    println!("{role:?} {count}");
+                }
+                for (event, t) in report.duration_ms {
+                    println!("{event} (ms)  n={} p50={} p90={}", t.count, t.p50, t.p90);
+                }
                 println!(
                     "Telemetry summary (last {} days): {} total events",
                     summary.days, summary.total_events
@@ -301,8 +473,7 @@ pub fn cmd_summary(codex_home: &Path, days: u32, json: bool) -> i32 {
 }
 
 fn extract_year_month(ts: &str) -> String {
-    if ts.len() >= 7 {
-        let prefix = &ts[..7];
+    if let Some(prefix) = ts.get(..7) {
         let bytes = prefix.as_bytes();
         if bytes[4] == b'-'
             && bytes[..4].iter().all(|b| b.is_ascii_digit())

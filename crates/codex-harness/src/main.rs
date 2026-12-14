@@ -20,6 +20,7 @@ fn main() {
         Command::Uninstall(args) => onboarding::manage(&codex_home, args, true),
         Command::Status => onboarding::status(&codex_home),
         Command::Suggest => onboarding::suggest::print_suggestions(),
+        Command::SolGuard => hooks::pre_tool::sol_guard(&codex_home),
         Command::Hook(args) => {
             let event = args.event;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

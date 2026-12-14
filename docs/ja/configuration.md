@@ -23,7 +23,7 @@
 | --- | --- |
 | [配布元](../../Cargo.toml) | このリポジトリのクローン。`codex/` に共通の指示・規則・設定、`crates/codex-harness/` に Rust の処理、`templates/` に配布用のひな型がある。 |
 | 利用者の設定 [L101](../../scripts/install.sh#L101) | 既定の `~/.codex/`。共通の `AGENTS.md`、`hooks.json`、`harness-policy.toml`、`rules/`、`agents/` は導入後にクローンを指すリンクになる。 |
-| 利用者の追加設定 [L179](../../scripts/install.sh#L179) | 5 つの `*.config.toml` と 12 のスキルも配布元を参照。`skills/` 自体は実ディレクトリで、別のスキルを置ける。 |
+| 利用者の追加設定 [L179](../../scripts/install.sh#L179) | 5 つの `*.config.toml` と 13 のスキルも配布元を参照。`skills/` 自体は実ディレクトリで、別のスキルを置ける。 |
 | 独立した設定 [L169](../../scripts/install.sh#L169) | `~/.codex/config.toml` は通常ファイル。基準の `config.base.toml` を直接参照するリンクではない。端末固有の情報はこのガイドの対象外。 |
 | 実行ファイル [L9](../../scripts/install.sh#L9) | `~/.local/bin/codex-harness`。フックはここを起動する。Rust のソースを変更しても、すでに配置した実行ファイルは勝手に更新されない。 |
 | [案件のルート](../../templates/project-codex/AGENTS.md) | その案件の `AGENTS.md` と検査の入口を置く場所。入れ子構成では外側がここに当たる。 |

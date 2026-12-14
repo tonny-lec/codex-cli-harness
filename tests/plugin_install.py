@@ -5,11 +5,14 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
+
+from sol_protocol import CAPS, STUB
 
 ROOT = Path(__file__).resolve().parents[1]
 ID = "harness@codex-cli-harness"
@@ -61,7 +64,13 @@ def inspect_codex(env, cwd):
                 assert len(entries) == 7 and {e["eventName"] for e in entries} == events, entries
                 assert all(e["trustStatus"] == "untrusted" for e in entries)
             else:
-                assert len(entries) == 12 and "harness:project-init" in [e["name"] for e in entries]
+                names = {e["name"] for e in entries}
+                expected = ("adversarial-review blast-radius commit-and-pr engineering-theories grill-spec "
+                            "harness-reflect plan-change project-init refactor-safe root-cause-debug sol "
+                            "tdd-verify why").split()
+                assert len(entries) == len(expected) and names == {"harness:" + key for key in expected}, names
+                assert all(e["description"].strip() for e in entries)
+                print("skill description bytes", sum(len(e["description"].encode()) for e in entries))
             print("discovered", len(entries), name)
     finally:
         proc.stdin.close()
@@ -99,6 +108,17 @@ def test(root, binary):
     source = root/"fixture.git"
     spec = f"{os_name}-{arch}={binary}"
     package = ROOT/"scripts/package.py"
+    local = root/"catalog"
+    call(sys.executable, package, "local", local, binary)
+    call("codex", "plugin", "marketplace", "add", local)
+    local_id = "harness@harness-local"
+    receipt = json.loads(call("codex", "plugin", "add", local_id, "--json"))
+    assert receipt["pluginId"] == local_id
+    assert (Path(receipt["installedPath"])/"codex/skills/sol/scripts/bridge.py").is_file()
+    call("codex", "plugin", "remove", local_id)
+    call("codex", "plugin", "marketplace", "remove", "harness-local")
+    assert "harness-local" not in (config/"config.toml").read_text()
+    print("isolated local plugin installation and removal OK")
     call(sys.executable, package, "archive", root/"release", spec)
     archive, = (root/"release").glob("*.tar.gz")
     with tarfile.open(archive, "r:gz") as tar:
@@ -108,7 +128,18 @@ def test(root, binary):
         assert tar.getmember("codex-harness").mode == 0o755
         for name in ["LICENSE", "THIRD_PARTY_NOTICES.txt"]:
             assert tar.extractfile(name).read() == (ROOT/name).read_bytes()
-    call(sys.executable, package, "plugin", source/"harness", spec)
+    tracked = set(call("git", "-C", ROOT, "ls-files", "-z", "--", "codex/skills/sol").split("\0"))
+    staged = local/"harness"
+    payload = {str(p.relative_to(staged)) for p in (staged/"codex/skills/sol").rglob("*") if p.is_file()}
+    if payload <= tracked:
+        call(sys.executable, package, "plugin", source/"harness", spec)
+    else:
+        # Before committing new bridge files, release packaging must still reject an incomplete index.
+        rejected = subprocess.run([sys.executable, package, "plugin", root/"incomplete", spec],
+                                  cwd=root, env=env, capture_output=True, timeout=60)
+        assert rejected.returncode == 1 and b"Missing Sol bridge component" in rejected.stderr
+        print("release correctly rejected untracked components, testing the local payload")
+        shutil.copytree(staged, source/"harness")
     git("init", "-b", "dist/v0.2.0")
     git("config", "user.name", "Demo")
     git("config", "user.email", "test@example.com")
@@ -195,8 +226,13 @@ def test(root, binary):
                   cwd=cwd, expect=code, data=(ROOT/"tests/fixtures"/fixture).read_text())
         return out
     runner = install/"bin/harness"
+    bridge = install/"codex/skills/sol/scripts/bridge.py"
+    assert "Sol" in call(sys.executable, "-I", "-B", bridge, "--help")
     project = root/"project"
     call("git", "init", "-b", "feat/demo", project)
+    def sol(*args, expect=0):
+        return json.loads(run(sys.executable, "-I", "-B", bridge, *args, env=env, cwd=project, expect=expect))
+    assert sol("doctor", "--bin", root/"no-sol", expect=1)["error"]["code"] == "sol_unavailable"
     (project/"go.mod").write_text("module example.com/demo\n")
     assert "go test ./..." in run(runner, "suggest", env=env, cwd=project)
     assert not (config/"harness-plugin").exists()
@@ -204,6 +240,23 @@ def test(root, binary):
     hook("PreToolUse", "pre_tool_git_add_all.json", 2)
     summary = json.loads(call(runner, "telemetry", "summary", "--json"))
     assert summary["by_decision"] == {"allow": 1, "block": 1}
+    stub = root/"sol"
+    stub.write_text(STUB)
+    stub.chmod(0o755)
+    (root/"code").write_text("0")
+    for name in ["base", "response"]:
+        (root/name).write_text(json.dumps(CAPS))
+    assert not sol("doctor", "--bin", stub)["enabled"]
+    assert sol("enable", "--bin", stub)["enabled"]
+    assert sol("list")["data"]["total"] == 0
+    start = run(runner, "hook", "session-start", env=env, cwd=project,
+                data=json.dumps(dict(session_id="initial", cwd=str(project), source="startup")))
+    assert "$harness:sol" in json.loads(start)["hookSpecificOutput"]["additionalContext"]
+    combined = json.loads(run("bash", install/"codex/skills/harness-reflect/scripts/summarize.sh", "1", "--sol",
+                              env=env, cwd=project))
+    assert combined["hooks"]["pre_tool_blocks"] == 1 and combined["hooks"]["by_role"]["sol_parent"] == 1
+    assert combined["sol"]["cases_active"] == 0
+    assert not sol("disable")["enabled"]
     assert not (config/"harness-policy.toml").exists()
     assert not (config/"telemetry").exists()
     policy = config/"harness-plugin/harness-policy.toml"
