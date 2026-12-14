@@ -1,4 +1,5 @@
 """Checked, bounded subprocess boundary for the public sol case v1 protocol."""
+from contextlib import ExitStack
 from copy import copy
 import hashlib
 import json
@@ -141,28 +142,98 @@ def search_path(root, saved=None):
     return os.pathsep.join(dict.fromkeys(paths))
 
 
-def temporary(root, explicit, read_only):
-    choices = ([explicit] if explicit is not None else
-               [os.getenv(k) for k in ("TMPDIR", "TEMP", "TMP")] + ["/tmp", "/var/tmp"])
-    for raw in dict.fromkeys(choices):
-        if not raw or not os.path.isabs(raw):
-            continue
+def scratch_hint(rejections):
+    why = ("指定先か上位に .git があると、配下に専用ディレクトリを作っても使えません。既存の .git は削除しないでください。"
+           if "git_managed" in rejections.values() else "")
+    return (why + "登録済みの SOL_TMPDIR は元の接続を確認してください。新規ならプロジェクト・Git 管理外の"
+            "書き込み可能な本人専用領域を SOL_TMPDIR に絶対パスで指定し、doctor --read-only で確認してください")
+
+
+def storage_parent(path):
+    """Probe the nearest existing directory without creating a missing store."""
+    while True:
         try:
-            path = Path(raw).resolve(strict=True)
-            info = path.stat()
-            if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, os.getuid())
-                    or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)
-                    or not outside_project(path, root)):
-                continue
-            if not read_only:
-                with tempfile.TemporaryDirectory(prefix="sol-probe-", dir=path):
-                    return path
+            path.lstat()
             return path
-        except (OSError, RuntimeError):
+        except FileNotFoundError:
+            if path == path.parent:
+                raise
+            path = path.parent
+
+
+def scratch_candidate(root, raw, *, storage, probes):
+    if not raw or not os.path.isabs(raw):
+        return None, "relative"
+    path = storage_parent(Path(raw)) if storage else Path(raw)
+    resolved = path.resolve(strict=True)
+    if storage and path != resolved:
+        return None, "symlink"
+    path = resolved
+    info = path.stat()
+    if not stat.S_ISDIR(info.st_mode):
+        return None, "not_directory"
+    if path.is_relative_to(root):
+        return None, "in_project"
+    if not outside_project(path, root):
+        return None, "git_managed"
+    if storage:
+        if info.st_uid != os.getuid() or info.st_mode & 0o022:
+            return None, "permissions"
+    elif info.st_uid not in (0, os.getuid()) or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX):
+        return None, "permissions"
+    if not info.st_mode & 0o222 or not os.access(path, os.W_OK | os.X_OK):
+        return None, "not_writable"
+    if probes is None:
+        return path, None
+    try:
+        if storage:
+            # Only the disposable child may be handed to workers and project checks.
+            directory = tempfile.TemporaryDirectory(prefix=".sol-tmp-", dir=path)
+            return Path(probes.enter_context(directory)), None
+        with tempfile.TemporaryDirectory(prefix="sol-probe-", dir=path):
+            return path, None
+    except OSError:
+        return None, "not_writable"
+
+
+def scratch_candidates(state, explicit):
+    # A configured scratch directory is a binding, never a hint.
+    if explicit is not None:
+        return {"SOL_TMPDIR": explicit}
+    inherited = {k: os.environ[k] for k in ("TMPDIR", "TEMP", "TMP") if os.getenv(k)}
+    return {**inherited, "/tmp": "/tmp", "/var/tmp": "/var/tmp", "state": state}
+
+
+def temporary(root, state, explicit, *, probes=None):
+    """Inspect fixed candidates. Only a live command's ExitStack permits writes."""
+    rejected, seen = {}, {}
+    for name, raw in scratch_candidates(state, explicit).items():
+        if name != "state" and raw in seen:
+            rejected[name] = rejected[seen[raw]]
             continue
-    if read_only:
-        return None  # No scratch activity for passive queries, even with a disconnected volume.
-    raise Stop("unsafe_tmpdir", next="プロジェクト・Git 管理外の専用領域を SOL_TMPDIR で指定してください")
+        seen[raw] = name
+        try:
+            path, reason = scratch_candidate(root, raw, storage=name == "state", probes=probes)
+        except FileNotFoundError:
+            reason = "missing"
+        except (OSError, RuntimeError):
+            reason = "inaccessible"
+        if reason:
+            rejected[name] = reason
+            continue
+        if name == "state":
+            source = "state"
+        elif explicit is not None:
+            source = "dedicated"
+        elif rejected:
+            source = "fallback"
+        else:
+            source = "system" if name.startswith("/") else "inherited"
+        return path, dict(scratch_source=source, scratch_rejections=rejected)
+    if probes is None:
+        return None, dict(scratch_source="unavailable", scratch_rejections=rejected)
+    raise Stop("unsafe_tmpdir", reason=rejected.get("SOL_TMPDIR", "no_candidate"),
+               scratch_rejections=rejected, next=scratch_hint(rejected))
 
 
 def dedicated_scratch(saved):
@@ -178,7 +249,7 @@ def sol_executable(binary, root):
             and binary.resolve() == binary and not binary.is_relative_to(root))
 
 
-def environment(root, state, *, read_only=False, config=None):
+def environment(root, state, *, probes, config=None):
     # Preserve restrictions, without forwarding Git context, startup files or credentials.
     saved = config or {}
     keys = ("HOME", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "LANG", "LC_ALL",
@@ -189,7 +260,9 @@ def environment(root, state, *, read_only=False, config=None):
     require(saved.get("home", str(home.resolve())) == str(home.resolve()), "home_changed")
     bins = search_path(root, saved.get("bins"))
     require(bins and shutil.which("python3", path=bins), "python_unavailable")
-    tmp = temporary(root, dedicated_scratch(saved), read_only)
+    tmp, scratch = temporary(root, state, dedicated_scratch(saved), probes=probes)
+    if probes is None and scratch["scratch_source"] == "state":
+        tmp = None  # Passive tools must never write caches in the store or its parent.
     env.update(PATH=bins, SOL_STATE_DIR=str(state), SOL_TMPDIR=str(tmp) if tmp else "",
                PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1", GIT_TERMINAL_PROMPT="0")
     if tmp:
@@ -197,7 +270,7 @@ def environment(root, state, *, read_only=False, config=None):
     if "state_id" in saved:
         require(is_hash(saved["state_id"]), "invalid_config")
         env["SOL_EXPECTED_STATE_ID"] = saved["state_id"]
-    return env
+    return env, scratch
 
 
 def timing(action, elapsed_ms, seconds, *, layer="bridge", stage="unknown", progress="unknown"):
@@ -396,13 +469,13 @@ class Client:
         reader._recovery_until = time.monotonic() + min(5, self.timeout)
         return reader
 
-    def __init__(self, binary, root, state, project=None, timeout=900, *, read_only=False, config=None):
+    def __init__(self, binary, root, state, project=None, timeout=900, *, probes, config=None):
         self.root, self.state, self.project, self.timeout = root, state, project, timeout
         self.config = config or {}
-        self.env = environment(root, state, read_only=read_only, config=self.config)
+        require(state.is_absolute() and state.resolve() == state and outside_project(state, root), "unsafe_state")
+        self.env, self.scratch = environment(root, state, probes=probes, config=self.config)
         self.binary = Path(binary)
         require(sol_executable(self.binary, root), "sol_unavailable")
-        require(state.is_absolute() and state.resolve() == state and outside_project(state, root), "unsafe_state")
         # A missing or incompatible policy guard must stop before starting Sol.
         self.guard(probe=True)
         caps = self.call("capabilities")["data"]
@@ -493,8 +566,6 @@ class Client:
             require(action in ("status", "show", "history", "checks", "plan") and not body
                     and all(not str(arg).startswith("--task") for arg in args), "invalid_recovery")
             until = self._recovery_until if until is None else min(until, self._recovery_until)
-        if action == "artifacts":
-            require(self.env["SOL_TMPDIR"], "unsafe_tmpdir")
         if action == "create":
             self.readable_cases(1)
         command = [str(self.binary), "case", action, *([case] if case else []), *map(str, args),
@@ -504,8 +575,15 @@ class Client:
         phase = "preview" if preview else "unknown"
         if action == "plan":
             phase = "save" if body else "read"
-        rc, raw = execute(command, self.root, self.env, seconds, body, action=action, stage=phase,
-                          monitor=monitor, until=until)
+        with ExitStack() as probes:
+            env = self.env
+            if action == "artifacts" and not env["SOL_TMPDIR"]:
+                # Sol needs scratch to replay the patch, even on a read-only dashboard.
+                require(self.scratch["scratch_source"] == "state", "unsafe_tmpdir")
+                tmp, _ = temporary(self.root, self.state, None, probes=probes)
+                env = dict(env, SOL_TMPDIR=str(tmp), TMPDIR=str(tmp))
+            rc, raw = execute(command, self.root, env, seconds, body, action=action, stage=phase,
+                              monitor=monitor, until=until)
         elapsed = round((time.monotonic() - started) * 1000)
         try:
             doc = decode(raw)

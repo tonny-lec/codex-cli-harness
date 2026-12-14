@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = ROOT / "codex/skills/sol/scripts/bridge.py"
@@ -981,6 +982,75 @@ os.execv(SOL_BINARY, [SOL_BINARY, *sys.argv[1:]])
         preview = self.call(*cmd, expect=3)
         approval = self.consent(preview, **({"independent": "pair-approval"} if parallel else {}))
         return cmd, approval
+
+    def test_git_marked_tmp_and_unwritable_var_tmp_use_isolated_scratch(self):
+        outer = self.repo.parent
+        self.git("init", "-q", "-b", "codex/demo")
+        self.original = fingerprint(self.repo)
+        (outer / ".codex-harness-profile").write_text(f"profile=legacy\nproject_rel={self.repo.name}\n")
+        verify = outer / "verify.sh"
+        verify.write_text('#!/bin/sh\ntest "$1" = --full && touch ran\n')
+        verify.chmod(0o700)
+        options = ["--harness-root", outer]
+        # Model the two system locations without touching the host's /tmp or /var/tmp.
+        tmp = self.home.parent / "SENSITIVE_TEST"
+        (tmp / ".git").mkdir(parents=True)
+        private = tmp / "private"
+        private.mkdir(mode=0o700)
+        blocked = self.home.parent / "blocked"
+        blocked.mkdir(mode=0o500)
+        self.env["TMPDIR"] = str(private)
+        wrapper = self.tools / "sandbox.py"
+        wrapper.write_text(f"""import runpy, sys
+from pathlib import Path
+paths = {{"/tmp": Path({str(tmp)!r}), "/var/tmp": Path({str(blocked)!r})}}
+resolve = Path.resolve
+def system_paths(path, *args, **kwargs):
+    return resolve(paths.get(str(path), path), *args, **kwargs)
+Path.resolve = system_paths
+def check_temp(event, args):
+    if event == "subprocess.Popen":
+        env = args[3] or {{}}
+        for key in ("SOL_TMPDIR", "TMPDIR"):
+            if env.get(key):
+                assert Path(env[key]).name.startswith(".sol-tmp-"), key
+sys.addaudithook(check_temp)
+sys.argv[0] = {str(BRIDGE)!r}
+runpy.run_path(sys.argv[0], run_name="__main__")
+""")
+        with patch.object(sys.modules[__name__], "BRIDGE", wrapper):
+            view = self.call("doctor", "--read-only", *options)
+            self.assertEqual(view["runtime"]["full_check"], "outer")
+            self.assertEqual(view["runtime"]["temporary"], "untested")
+            self.assertFalse(self.state.exists())
+            report = self.call("doctor", "--bin", SOL, *options)
+            self.assertEqual(view["runtime"]["scratch_source"], "state")
+            self.assertEqual(view["runtime"]["scratch_rejections"],
+                             {"TMPDIR": "git_managed", "/tmp": "git_managed", "/var/tmp": "not_writable"})
+            self.assertNotIn("SENSITIVE_TEST", str(view))
+            self.assertEqual(report["runtime"]["temporary"], "ok")
+            self.assertEqual(report["runtime"]["scratch_source"], "state")
+            self.assertEqual(report["runtime"]["scratch_rejections"], view["runtime"]["scratch_rejections"])
+            self.assertFalse(self.state.exists() or (self.policy.parent / "sol-bridge").exists())
+            self.assertFalse((self.tools / "calls").exists())
+            self.start(*options)
+            self.assertEqual(self.call("doctor")["runtime"]["scratch_source"], "state")
+            saved = fingerprint(self.state)
+            self.assertEqual(self.call("list")["data"]["cases"][0]["case_id"], self.cid)
+            self.assertEqual(fingerprint(self.state), saved)
+            self.assertEqual(self.effect("study", "--question", "0 は？")["status"], "research")
+            self.plan()
+            run = self.effect("run", "--plan", self.pid)["run_id"]
+            saved = fingerprint(self.state)
+            self.assertTrue(self.call("artifacts", self.cid, "--run", run)["data"]["patch"]["verified"])
+            self.assertEqual(fingerprint(self.state), saved)
+        marker, = (self.policy.parent / "sol-bridge").glob("*.json")
+        self.assertNotIn("scratch", json.loads(marker.read_bytes()))
+        self.assertFalse(list(self.home.parent.rglob(".sol-tmp-*")))
+        self.assertFalse((outer / "ran").exists())
+        self.assertEqual(list(private.iterdir()), [])
+        self.assertEqual(list((tmp / ".git").iterdir()), [])
+        self.assertEqual(fingerprint(self.repo), self.original)
 
     def test_runtime_storage_and_sandbox_diagnostics(self):
         env = dict(self.env, TMPDIR=str(self.repo))
