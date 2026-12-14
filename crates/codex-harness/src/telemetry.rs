@@ -98,12 +98,7 @@ pub(crate) fn append_for_role(
     if recording_disabled() {
         return Ok(());
     }
-    let dir = codex_home.join("telemetry");
-    fs::create_dir_all(&dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
-    #[cfg(unix)]
-    {
-        let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
-    }
+    let dir = crate::runtime_dir(codex_home, "telemetry")?;
 
     let regexes = &policy.secrets.regexes;
     let sanitized = TelemetryEvent {
@@ -144,6 +139,9 @@ pub(crate) fn append_for_role(
     .map_err(|e| format!("failed to serialize telemetry event: {e}"))?;
     line.push('\n');
 
+    if !crate::regular_or_absent(&file_path) {
+        return Err("check the telemetry file type and links".into());
+    }
     let mut opts = OpenOptions::new();
     opts.create(true).append(true);
     #[cfg(unix)]
@@ -155,7 +153,22 @@ pub(crate) fn append_for_role(
 
     #[cfg(unix)]
     {
-        let _ = fs::set_permissions(&file_path, fs::Permissions::from_mode(0o600));
+        use std::os::unix::fs::MetadataExt;
+        let info = file.metadata().map_err(|e| e.to_string())?;
+        if !info.is_file()
+            || info.nlink() != 1
+            || !file_path
+                .symlink_metadata()
+                .is_ok_and(|p| (p.dev(), p.ino()) == (info.dev(), info.ino()))
+        {
+            return Err("telemetry file changed".into());
+        }
+        if info.permissions().mode() & 0o077 != 0 {
+            file.set_permissions(fs::Permissions::from_mode(
+                info.permissions().mode() & 0o600,
+            ))
+            .map_err(|e| e.to_string())?;
+        }
     }
 
     file.write_all(line.as_bytes())

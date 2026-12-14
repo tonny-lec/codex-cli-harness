@@ -15,6 +15,11 @@ fn main() {
     let cli = Cli::parse();
     let codex_home = resolve_codex_home(cli.codex_home.as_deref());
 
+    if !codex_home.is_absolute() && !matches!(cli.command, Command::Suggest) {
+        eprintln!("codex-harness: set an absolute CODEX_HOME or HOME before starting.");
+        std::process::exit(2);
+    }
+
     let exit_code = match cli.command {
         Command::Setup(args) => onboarding::manage(&codex_home, args, false),
         Command::Uninstall(args) => onboarding::manage(&codex_home, args, true),

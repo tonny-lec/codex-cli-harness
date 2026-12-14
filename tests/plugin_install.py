@@ -83,6 +83,41 @@ def inspect_codex(env, cwd):
                 proc.wait()
 
 
+def full_install(root, binary):
+    # A separate home and an absolute, non-default installation folder with spaces.
+    for custom in (False, True):
+        home = root / ("full custom" if custom else "full default")
+        config = home / ".codex"
+        folder = home / ("日本語 bin" if custom else ".local/bin")
+        folder.mkdir(parents=True)
+        tool = folder / "codex-harness"
+        shutil.copy2(binary, tool)
+        env = dict(HOME=str(home), CODEX_HOME=str(config), BIN_DIR=str(folder), PATH=os.environ["PATH"])
+        def install(**options):
+            run("bash", ROOT / "scripts/install.sh", "--skip-build", env=env, cwd=root, **options)
+        install()
+        install()
+        hooks = json.loads((config / "hooks.json").read_bytes())["hooks"]
+        assert len(hooks) == 7
+        assert json.loads(run(tool, "doctor", "--json", env=env, cwd=root))["ok"]
+        command = hooks["PreToolUse"][0]["hooks"][0]["command"]
+        run("/bin/sh", "-c", command, env=env, cwd=root, expect=2,
+            data=(ROOT / "tests/fixtures/pre_tool_git_add_all.json").read_text())
+        run(tool, "setup", "--yes", env=env, cwd=root, expect=1)
+        location = config / "state"
+        saved = config / "saved-state"
+        location.rename(saved)
+        location.symlink_to(saved)
+        install(expect=1)
+        assert location.is_symlink()
+        location.unlink()
+        saved.rename(location)
+        tool.rename(folder / "missing")
+        install(expect=1)
+        assert hooks == json.loads((config / "hooks.json").read_bytes())["hooks"]
+    print("full installation with quoted home and custom executable OK")
+
+
 def test(root, binary):
     home = root/"home"
     config = home/".codex"
@@ -238,6 +273,7 @@ def test(root, binary):
     assert "go test ./..." in run(runner, "suggest", env=env, cwd=project)
     assert not (config/"harness-plugin").exists()
     hook("PreToolUse", "pre_tool_safe_command.json")
+    assert json.loads(call(runner, "doctor", "--json"))["ok"]
     hook("PreToolUse", "pre_tool_git_add_all.json", 2)
     summary = json.loads(call(runner, "telemetry", "summary", "--json"))
     assert summary["by_decision"] == {"allow": 1, "block": 1}
@@ -275,6 +311,8 @@ def test(root, binary):
     assert "GIT_ADD_ALL: 1" in report
     assert policy.read_text().endswith("# User edit\n")
     policy.rename(policy.with_name("saved.toml"))
+    call(runner, "telemetry", "summary", "--json", expect=2)
+    assert not policy.exists()
     policy.mkdir()
     call(runner, "telemetry", "summary", "--json", expect=2)
     assert not list(policy.iterdir())
@@ -306,4 +344,5 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="harness plugin 日本語 ") as tmp:
+        full_install(Path(tmp).resolve(), args.binary.resolve(strict=True))
         test(Path(tmp).resolve(), args.binary.resolve(strict=True))

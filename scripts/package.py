@@ -64,7 +64,7 @@ def plugin(dest, binaries, *, local=False):
     for groups in events.values():
         for group in groups:
             for hook in group["hooks"]:
-                event = hook["command"].removeprefix("$HOME/.local/bin/codex-harness hook ")
+                event = hook["command"].removeprefix('"$HOME/.local/bin/codex-harness" hook ')
                 if not re.fullmatch(r"[a-z-]+", event):
                     raise ValueError("Unexpected hook command")
                 hook["command"] = '"${PLUGIN_ROOT}/bin/harness" hook ' + event

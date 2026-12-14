@@ -78,7 +78,10 @@ fn legacy_present(home: &Path, state: &Registration) -> Result<bool, &'static st
     };
     Ok([hooks.as_str(), state.original.as_deref().unwrap_or("")]
         .iter()
-        .any(|s| s.contains("codex-harness hook ")))
+        .any(|s| {
+            s.replace(['\\', '"', '\''], "")
+                .contains("codex-harness hook ")
+        }))
 }
 
 fn private_dir(dir: &Path) -> io::Result<()> {

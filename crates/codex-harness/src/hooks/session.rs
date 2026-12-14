@@ -30,7 +30,28 @@ pub(super) fn sol_enabled(input: &HookInput, home: &Path) -> bool {
         return false;
     };
     let marker = dir.join(format!("{}-{}.json", meta.dev(), meta.ino()));
-    marker.is_file() && !marker.is_symlink()
+    if marker.is_symlink()
+        || !marker
+            .metadata()
+            .is_ok_and(|info| info.is_file() && info.len() <= 8192)
+    {
+        return false;
+    }
+    let Some(config) = std::fs::read(&marker)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
+    else {
+        return false;
+    };
+    // Old v1 registrations lack the canonical root. New ones also detect a renamed project.
+    config.get("root").is_none_or(|value| {
+        value.as_str().is_some_and(|bound| {
+            input
+                .cwd
+                .canonicalize()
+                .is_ok_and(|cwd| cwd == Path::new(bound))
+        })
+    })
 }
 
 #[cfg(not(unix))]

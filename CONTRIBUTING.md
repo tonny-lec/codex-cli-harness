@@ -15,7 +15,7 @@
 
 ## 開発環境を確認する
 
-Git、Bash、Rust と Cargo、rustfmt、Clippy、Codex CLI、`jq` が必要です。`doctor` や検索には `rg`、連携の境界試験と補助スクリプトには Python 3.10 以上を使います。リポジトリのルートから実行します。
+Git、Bash、Rust と Cargo、rustfmt、Clippy、Codex CLI、`jq` が必要です。検索には `rg`（`doctor` では参考情報）、連携の境界試験と補助スクリプトには Python 3.10 以上を使います。リポジトリのルートから実行します。
 
 ```bash
 cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
