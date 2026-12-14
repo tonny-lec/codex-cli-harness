@@ -422,6 +422,19 @@ sys.exit(p.returncode)
         self.assertEqual(self.call("dashboard", self.cid, "--json")["project"]["status"], "unknown")
 
     def test_two_sequential_applications_need_a_continuous_verification_chain(self):
+        self.check_sequential_applications()
+
+    def test_ignored_edit_can_follow_a_regular_application(self):
+        self.git("init", "-q", "-b", "codex/fixture")
+        (self.repo / ".gitignore").write_text("other.py\n")
+        self.check_sequential_applications()
+
+    def test_regular_application_preserves_proof_of_an_earlier_ignored_edit(self):
+        self.git("init", "-q", "-b", "codex/fixture")
+        (self.repo / ".gitignore").write_text("amount.py\n")
+        self.check_sequential_applications()
+
+    def check_sequential_applications(self):
         # Separate candidates on the same original tree. Set up all project files first.
         (self.repo / "other.py").write_text(SOURCE)
         (self.repo / "othercheck.py").write_text((self.repo / "check.py").read_text().replace("from amount", "from other"))
@@ -999,9 +1012,7 @@ sys.exit(p.returncode)
         self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 1)
 
     def test_work_head_and_linked_worktree_are_not_interchangeable(self):
-        def git(*args):
-            return subprocess.check_output(["git", *args], cwd=self.repo,
-                   env=dict(HOME=str(self.home), PATH=self.env["PATH"], TMPDIR=tempfile.gettempdir()), timeout=10)
+        git = self.git
         git("init", "-q", "-b", "codex/first")
         git("add", "--", "amount.py")
         git("-c", "user.name=Demo", "-c", "user.email=test@example.com", "commit", "-qm", "fixture")
@@ -1108,11 +1119,43 @@ sys.exit(p.returncode)
         self.call(*self.apply_args(), expect=4)
         self.assertEqual(fingerprint(self.repo), self.original)
 
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.repo,
+                                       env=dict(HOME=str(self.home), PATH=self.env["PATH"],
+                                                TMPDIR=tempfile.gettempdir()), timeout=10)
+
+    def test_explicit_ignored_edit_stays_verified_until_it_changes(self):
+        self.git("init", "-q", "-b", "codex/fixture")
+        (self.repo / ".gitignore").write_text("amount.py\nscratch.log\n")
+        self.assertNotIn(b"amount.py", self.git("ls-files", "--others", "--exclude-standard"))
+        self.candidate()
+        self.effect("review", "--run", self.rid)
+        self.track(0, goal="明示した変更", steps=[dict(id="a", name="適用", check="全体", kind="apply",
+                                                case=self.cid, run=self.rid)])
+        cmd = self.apply_args()
+        report = self.call(*cmd, "--approval", "-", body=self.consent(self.call(*cmd, expect=3)))
+        self.assertEqual(report["project"]["status"], "passed")
+        self.assertEqual(self.board()["counts"], {"done": 1})
+        self.track(1, finish="checked")
+        (self.repo / "scratch.log").write_text("unrelated")
+        self.assertEqual(self.call("resume", "zero", "--work", "--json")["status"], "completed")
+        (self.repo / "amount.py").write_text(SOURCE)
+        self.assertEqual(self.board()["counts"], {"stale": 1})
+        self.assertEqual(len((self.tools / "calls").read_text().splitlines()), 2)
+        # A valid checksum does not authorize a path outside the approved root.
+        file, = self.policy.parent.glob("sol-bridge/project-*.json")
+        saved = json.loads(file.read_bytes())
+        self.assertEqual(saved["progress"]["ignored"], ["amount.py"])
+        self.assertNotIn(str(self.repo), str(saved))
+        self.assertNotIn(FIX.splitlines()[1].strip(), str(saved))
+        saved.pop("checksum")
+        saved["progress"]["ignored"] = ["../other.py"]
+        saved["checksum"] = hashlib.sha256(json.dumps(saved, sort_keys=True).encode()).hexdigest()
+        file.write_text(json.dumps(saved))
+        self.assertEqual(self.board()["counts"], {"unknown": 1})
+
     def test_git_index_and_local_edits_are_preserved(self):
-        def git(*args):
-            return subprocess.check_output(["git", *args], cwd=self.repo,
-                                           env=dict(HOME=str(self.home), PATH=self.env["PATH"],
-                                                    TMPDIR=tempfile.gettempdir()), timeout=10)
+        git = self.git
         git("init", "-q", "-b", "codex/fixture")
         git("add", "--", "amount.py", "check.py")
         staged = git("ls-files", "-s")

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from graphlib import CycleError, TopologicalSorter
 import json
 
-from acceptance import BOUND, latest, receipt, record, snapshot
+from acceptance import BOUND, ignored_stamp, latest, passive_snapshot, receipt, record
 from budget import retry_remaining, usage
 from dashboard import LABELS, STAGES, read_receipt, short
 from protocol import EFFECTS, Stop, count, decode, digest, execute, ident, is_hash, regular, require
@@ -203,6 +203,9 @@ def application(client, path, state, run):
             and (project["status"] != "passed" or is_hash(facts["after"]))
             and (not (data["open_count"] or facts["manual"] or facts["findings"] or facts["unchecked"])
                  or ident(data.get("resolution"))), "invalid_receipt")
+    if "ignored" in facts or "ignored_sha256" in facts:
+        require(is_hash(facts["ignored_sha256"]), "invalid_receipt")
+        project["ignored_current"] = ignored_stamp(client, facts["ignored"]) == facts["ignored_sha256"]
     return project, data
 
 
@@ -278,11 +281,17 @@ def case_view(client, path, case, rows, detail):
 
 def verified_chain(client, cases):
     passed = {case: info["saved"]["progress"] for case, info in cases.items()
-              if info.get("saved") and info["project"]["status"] == "passed"}
+              if info.get("saved") and info["project"]["status"] == "passed"
+              and info["project"].get("ignored_current", True)}
     accepted = set()
     if passed:
-        stamp = snapshot(client, passive=True)
+        stamp, _ = passive_snapshot(client)
         while passed:
+            # An ignored-only edit leaves the shared Git tree unchanged. Its
+            # separate proof can match alongside an ordinary predecessor.
+            for case in [c for c, f in passed.items() if "ignored" in f and f["before"] == f["after"] == stamp]:
+                accepted.add(case)
+                del passed[case]
             links = [case for case, facts in passed.items() if facts["after"] == stamp]
             if len(links) != 1:
                 break
