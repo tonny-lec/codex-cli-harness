@@ -93,15 +93,15 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 | 項目 | どう読むか |
 | --- | --- |
 | 対象の拡張子 [L20](../../crates/codex-harness/src/hooks/stop.rs#L20) | `py`、`ts`、`tsx`、`js`、`jsx`、`rs`、`go`、`sh`。追加行の点検にはこの一覧を使う。入れ子のファイル名点検は別に行う。 |
-| 追跡済み [L447](../../crates/codex-harness/src/hooks/stop.rs#L447) | 基準のコミットがあれば `git diff -U0 HEAD` を使う。外部差分ツール・テキスト変換・色・改名判定を無効にし、ファイル別に追加行を集める。 |
-| 新規・初回 [L498](../../crates/codex-harness/src/hooks/stop.rs#L498) | 未追跡または最初のコミット前は通常ファイルの本文を読む。256,000 バイト超、リンク、文字列にできないファイルなどはこの本文点検から外れる。 |
+| 追跡済み [L448](../../crates/codex-harness/src/hooks/stop.rs#L448) | 基準のコミットがあれば `git diff -U0 HEAD` を使う。外部差分ツール・テキスト変換・色・改名判定を無効にし、ファイル別に追加行を集める。 |
+| 新規・初回 [L499](../../crates/codex-harness/src/hooks/stop.rs#L499) | 未追跡または最初のコミット前は通常ファイルの本文を読む。256,000 バイト超、リンク、文字列にできないファイルなどはこの本文点検から外れる。 |
 | `check_suppressions` [L23](../../crates/codex-harness/src/hooks/stop.rs#L23) | コメントの `noqa`、`type: ignore`、`@ts-ignore`、`@ts-nocheck`、`@ts-expect-error`、`eslint-disable`、`biome-ignore`、`nolint`、行頭の Rust の `#[allow(` を検出。 |
 | `check_local_paths` [L33](../../crates/codex-harness/src/hooks/stop.rs#L33) | 行頭や特定の区切りの直後にある `/Users/`、`/home/`、`/private/tmp/` を検出。相対パスや環境変数に直せるか確認する。 |
-| 表示範囲 [L404](../../crates/codex-harness/src/hooks/stop.rs#L404) | 抑制やローカルパスの指摘は各先頭 3 件分のファイル名。重複することもある。Git の差分取得に失敗すれば `GIT_DIFF_FAILED`。 |
+| 表示範囲 [L405](../../crates/codex-harness/src/hooks/stop.rs#L405) | 抑制やローカルパスの指摘は各先頭 3 件分のファイル名。重複することもある。Git の差分取得に失敗すれば `GIT_DIFF_FAILED`。 |
 
 ファイルサイズの上限は、この新規ファイルの追加行点検に対するものです。後の検査前後の照合で読む範囲とは異なります。
 
-**原文**　[`harness-policy.toml L62`](../../codex/harness-policy.toml#L62) · [`stop.rs L333`](../../crates/codex-harness/src/hooks/stop.rs#L333)
+**原文**　[`harness-policy.toml L62`](../../codex/harness-policy.toml#L62) · [`stop.rs L334`](../../crates/codex-harness/src/hooks/stop.rs#L334)
 
 [この章の先頭へ](#chapter)
 
@@ -113,16 +113,16 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 
 | 項目 | どう読むか |
 | --- | --- |
-| 対象になる変更 [L349](../../crates/codex-harness/src/hooks/stop.rs#L349) | Git の状態が未追跡 `??`、または状態に追加 `A` を含むもの。ファイル名が変わった結果、追加と見えるものも含む。 |
+| 対象になる変更 [L350](../../crates/codex-harness/src/hooks/stop.rs#L350) | Git の状態が未追跡 `??`、または状態に追加 `A` を含むもの。ファイル名が変わった結果、追加と見えるものも含む。 |
 | 標準・legacy 共通 [L18](../../crates/codex-harness/src/hooks/stop.rs#L18) | 場所を問わずファイル名が `AGENTS.md`、`CLAUDE.md`、`CONVENTIONS.md` のもの。プロジェクトの外側へ置く。 |
-| 先頭のディレクトリ [L423](../../crates/codex-harness/src/hooks/stop.rs#L423) | 開発先の直下にある `.codex`、`.agents` 以下も点検する。パスの最初の要素で判定する。 |
-| legacy の文書 [L368](../../crates/codex-harness/src/hooks/stop.rs#L368) | 階層を問わず、新しい `README.md` は開発先の外へ置く。 |
+| 先頭のディレクトリ [L424](../../crates/codex-harness/src/hooks/stop.rs#L424) | 開発先の直下にある `.codex`、`.agents` 以下も点検する。パスの最初の要素で判定する。 |
+| legacy の文書 [L369](../../crates/codex-harness/src/hooks/stop.rs#L369) | 階層を問わず、新しい `README.md` は開発先の外へ置く。 |
 | legacy のテスト [L41](../../crates/codex-harness/src/hooks/stop.rs#L41) | `test_名前.py`、`名前_test.py`、`名前.test.拡張子`、`名前.spec.拡張子`、`tests/`、`__tests__/` を検出。新規試験は外側の `harness-tests/` に置く。 |
 | 対処 | 誰が加えたファイルかを確かめる。他人の作業を消さず、自分の追加であれば外側に移して入口から検査する。 |
 
 テストかどうかは名前からの推定です。ここに載らない命名でも、開発先に外側の仕組みを混ぜないという作業方針は変わりません。
 
-**原文**　[`stop.rs L348`](../../crates/codex-harness/src/hooks/stop.rs#L348) · [`scaffold.sh L131`](../../codex/skills/project-init/scripts/scaffold.sh#L131)
+**原文**　[`stop.rs L349`](../../crates/codex-harness/src/hooks/stop.rs#L349) · [`scaffold.sh L131`](../../codex/skills/project-init/scripts/scaffold.sh#L131)
 
 [この章の先頭へ](#chapter)
 
@@ -181,7 +181,7 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 | 新版の判定 [L73](../../crates/codex-harness/src/hooks/verify.rs#L73) | 保持した標準出力と標準エラーを順につなぎ、`CODEX_VERIFY_UNCONFIGURED` の有無と終了 78 を両方確認。出力の時間順までは再現しない。 |
 | 報告する部分 [L75](../../crates/codex-harness/src/hooks/verify.rs#L75) | 秘密の置換を適用し、行末の空白と空行を除く。最大で末尾 20 行、その中の最後の 1,200 文字。時間切れや回収の警告は別に添える。 |
 | 出力がない失敗 [L93](../../crates/codex-harness/src/hooks/verify.rs#L93) | `Verification failed without output.` は異常終了したものの表示できる詳細がない状態。実際の検査を同じ場所で確かめる。 |
-| 未設定の通知 [L278](../../crates/codex-harness/src/hooks/stop.rs#L278) | 画面向け `systemMessage` と標準エラーで案内。停止回数をリセット。設定されるまで同じ作業を繰り返すようには求めない。 |
+| 未設定の通知 [L279](../../crates/codex-harness/src/hooks/stop.rs#L279) | 画面向け `systemMessage` と標準エラーで案内。停止回数をリセット。設定されるまで同じ作業を繰り返すようには求めない。 |
 
 独自の空スクリプトが 0 を返すと、未設定と見分けられない場合があります。失敗するはずの例が正しい理由で落ちることを確かめます。
 
@@ -199,14 +199,14 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 | --- | --- |
 | 再入の印 [L72](../../crates/codex-harness/src/hooks/stop.rs#L72) | `stop_hook_active = true` が来れば、ポリシー読込後すぐに回数と前回のエラーをリセットして解放。検査は起動しない。 |
 | 回数の上限 [L5](../../codex/harness-policy.toml#L5) | `max_blocks_per_turn = 3`。印がなく同じセッションで遮断条件が続けば、0 → 1 → 2 → 3 と増え、それぞれ継続を求める。 |
-| 上限に達した後 [L301](../../crates/codex-harness/src/hooks/stop.rs#L301) | すでに 3 の状態で次の遮断条件に当たると、0 に戻す。警告して手動確認を促す。その回の検査結果は維持。 |
-| 状態の保存失敗 [L305](../../crates/codex-harness/src/hooks/stop.rs#L305) | カウンターを保存できなければ、無限に止めないよう警告で解放する。`STOP_STATE_SAVE_FAILED` は合格を意味しない。 |
-| リセット [L518](../../crates/codex-harness/src/hooks/stop.rs#L518) | 再入の印、変更なし、未設定、合格で既存の回数と直近エラーを消す。すべての警告でリセットされるわけではない。 |
-| 応答の形式 [L323](../../crates/codex-harness/src/hooks/stop.rs#L323) | 継続を求めるときは JSON の `decision` を `block` にして理由を渡す。プロセスの終了値だけを見ても判定は読めない。 |
+| 上限に達した後 [L302](../../crates/codex-harness/src/hooks/stop.rs#L302) | すでに 3 の状態で次の遮断条件に当たると、0 に戻す。警告して手動確認を促す。その回の検査結果は維持。 |
+| 状態の保存失敗 [L306](../../crates/codex-harness/src/hooks/stop.rs#L306) | カウンターを保存できなければ、無限に止めないよう警告で解放する。`STOP_STATE_SAVE_FAILED` は合格を意味しない。 |
+| リセット [L519](../../crates/codex-harness/src/hooks/stop.rs#L519) | 再入の印、変更なし、未設定、合格で既存の回数と直近エラーを消す。すべての警告でリセットされるわけではない。 |
+| 応答の形式 [L324](../../crates/codex-harness/src/hooks/stop.rs#L324) | 継続を求めるときは JSON の `decision` を `block` にして理由を渡す。プロセスの終了値だけを見ても判定は読めない。 |
 
 名前は「ターンごと」ですが、回数はセッションの状態に保存されます。警告で応答を終えられても、不合格の結果を合格に読み替えないでください。
 
-**原文**　[`stop.rs L298`](../../crates/codex-harness/src/hooks/stop.rs#L298) · [`stop.rs L289`](../../crates/codex-harness/src/hooks/stop.rs#L289)
+**原文**　[`stop.rs L299`](../../crates/codex-harness/src/hooks/stop.rs#L299) · [`stop.rs L290`](../../crates/codex-harness/src/hooks/stop.rs#L290)
 
 [この章の先頭へ](#chapter)
 
@@ -243,11 +243,11 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 | `STOP_GUARD_VIOLATION` [L144](../../crates/codex-harness/src/hooks/stop.rs#L144) | block<br>not_run | 抑制、端末固有パス、内側への設定等の混入を点検。違反箇所を見てから再検査する。 |
 | `CLEAN_TREE` [L155](../../crates/codex-harness/src/hooks/stop.rs#L155) | allow<br>not_run | 対象に未コミット差分がない。確認したい版で必要な検査を自分で実行する。 |
 | `NO_VERIFY_CONTRACT` [L161](../../crates/codex-harness/src/hooks/stop.rs#L161) | warn<br>not_run | 差分はあるが所定の検査ファイルが見つからない。本来の試験やビルドを探す。 |
-| `VERIFY_UNCONFIGURED` [L283](../../crates/codex-harness/src/hooks/stop.rs#L283) | warn<br>not_run | 旧ひな型と完全一致、または終了 78 と専用文字列。実際の検査に置き換える必要がある。 |
+| `VERIFY_UNCONFIGURED` [L284](../../crates/codex-harness/src/hooks/stop.rs#L284) | warn<br>not_run | 旧ひな型と完全一致、または終了 78 と専用文字列。実際の検査に置き換える必要がある。 |
 
 `SessionStart` の `NO_VERIFY_CONTRACT` は起動時に入口がなかった記録です。Stop の同名コードとは呼び出しの時点が異なります。
 
-**原文**　[`stop.rs L278`](../../crates/codex-harness/src/hooks/stop.rs#L278) · [`empty-verify-v1.txt`](../../tests/fixtures/empty-verify-v1.txt)
+**原文**　[`stop.rs L279`](../../crates/codex-harness/src/hooks/stop.rs#L279) · [`empty-verify-v1.txt`](../../tests/fixtures/empty-verify-v1.txt)
 
 **関連**　[理由を引く　① 検査の前](#reason1) · [理由を引く　③ 実行の後](#reason3)
 
@@ -265,12 +265,12 @@ Stop は、Codex がひと区切りの応答を終えようとしたときの処
 | `VERIFY_TIMEOUT` [L202](../../crates/codex-harness/src/hooks/stop.rs#L202) | block<br>failed | 内部の期限切れ。実行時間、待ち続けた処理、終了しない子孫を確認する。 |
 | `VERIFY_INPUT_CHANGED` [L216](../../crates/codex-harness/src/hooks/stop.rs#L216) | block<br>unknown | 終了 0 の前後で内容が違う。差分が落ち着いた最終状態でやり直す。 |
 | `VERIFY_PASSED` [L233](../../crates/codex-harness/src/hooks/stop.rs#L233) | allow<br>passed | 検査が終了 0 で、対象と照合値も一致。試験の網羅範囲は別途判断する。 |
-| `STOP_MAX_BLOCKS_REACHED` [L318](../../crates/codex-harness/src/hooks/stop.rs#L318) | warn<br>元の結果 | 上限に達した。直前の失敗や指摘を確認して、必要な検査を手動で行う。 |
-| `STOP_STATE_SAVE_FAILED` [L307](../../crates/codex-harness/src/hooks/stop.rs#L307) | warn<br>元の結果 | 回数を保存できない。保存場所と権限を確認し、検査結果を別に記録する。 |
+| `STOP_MAX_BLOCKS_REACHED` [L319](../../crates/codex-harness/src/hooks/stop.rs#L319) | warn<br>元の結果 | 上限に達した。直前の失敗や指摘を確認して、必要な検査を手動で行う。 |
+| `STOP_STATE_SAVE_FAILED` [L308](../../crates/codex-harness/src/hooks/stop.rs#L308) | warn<br>元の結果 | 回数を保存できない。保存場所と権限を確認し、検査結果を別に記録する。 |
 
 元の結果は、差分点検で止まれば `not_run`、実行失敗なら `failed`、入力の変化なら `unknown`。`last_verify_error` には保存できた場合に元の理由コードが入ります。
 
-**原文**　[`stop.rs L298`](../../crates/codex-harness/src/hooks/stop.rs#L298) · [`stop.rs L247`](../../crates/codex-harness/src/hooks/stop.rs#L247)
+**原文**　[`stop.rs L299`](../../crates/codex-harness/src/hooks/stop.rs#L299) · [`stop.rs L247`](../../crates/codex-harness/src/hooks/stop.rs#L247)
 
 **関連**　[理由を引く　① 検査の前](#reason1) · [理由を引く　② 実施の可否](#reason2)
 

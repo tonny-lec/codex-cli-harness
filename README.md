@@ -20,15 +20,25 @@ codex plugin add harness@codex-cli-harness
 
 候補を確認したら「この内容で設定して、失敗と成功を両方確かめてください」と続けます。[検証のひな型](templates/project-codex/.codex/verify.sh)を置いただけでは未設定です。
 
-プラグインは 12 のスキルと 7 つのフックを追加します。Codex が配布元とプラグインの登録を書き込みます。モデル、推論の強さ、権限、認証、既存の `AGENTS.md` はそのままです。すでに `scripts/install.sh` を使っている場合は、[重複を避ける手順](docs/ja/install.md#migrate)を先に確認してください。
+公開版 v0.2.0 のプラグインは 12 のスキルと 7 つのフックを追加します。Codex が配布元とプラグインの登録を書き込みます。モデル、推論の強さ、権限、認証、既存の `AGENTS.md` はそのままです。すでに `scripts/install.sh` を使っている場合は、[重複を避ける手順](docs/ja/install.md#migrate)を先に確認してください。
 
 [一時的に試す](docs/ja/install.md#sandbox) · [解除する](docs/ja/install.md#remove) · [Homebrew と日本語の対話式設定](docs/ja/install.md#brew) · [配布ファイルと SHA-256](https://github.com/tonny-lec/codex-cli-harness/releases/tag/v0.2.0)
+
+## Sol と一緒に使う場合
+
+**ソース版のオプションです。** [導入と最初の調査](docs/ja/sol.md#start)に従ってローカル版を追加します。確認済みの Sol を別に用意し、対象のルートで `$harness:sol` に診断と有効化を依頼します。公開版 v0.2.0、Homebrew、配布バイナリだけではこの機能は入りません。
+
+> 在庫 0 が販売中になる原因を調べて。まず根拠と反証だけ見せてください。
+
+親は要件、進捗、承認を管理し、Sol が選択した入力で調査します。実装・レビュー・原本への適用は個別に判断します。最初は直列で、モデルを使う前に送信対象と上限を確認します。
+
+[進捗と再開](docs/ja/sol.md#dashboard) · [候補の受け入れ](docs/ja/sol.md#accept) · [試行枠と並列調査](docs/ja/sol.md#limits) · [集計](docs/ja/telemetry.md#sol-reflection) · [実測と限界](docs/ja/sol-evaluation.md#measure) · [解除](docs/ja/sol.md#remove)
 
 ## 何が変わるか
 
 | 場面 | ハーネスの動き | 詳細 |
 | --- | --- | --- |
-| 作業を始める | 仕様の確認、実装、原因調査、レビューなど、目的に合うスキルを呼び出せます。 | [12 の依頼例](docs/ja/skills.md) |
+| 作業を始める | 仕様の確認、実装、原因調査、レビューなど、目的に合うスキルを呼び出せます。 | [スキル別の依頼例](docs/ja/skills.md) |
 | ツールを使う | 編集対象のパスと、コマンドを実行する場所のブランチを点検します。 | [7 つのフック](docs/ja/hooks.md) · [判定例](docs/ja/hooks.md#workdir) |
 | 応答を終える | 既定では Git に未コミットの変更があるときに、高速検査を実行します。 | [実行条件と例外](docs/ja/stop.md) |
 | 後で調べる | 成功、失敗、未実施、判定不能、対象外を手元で集計できます。 | [記録と集計](docs/ja/telemetry.md) |

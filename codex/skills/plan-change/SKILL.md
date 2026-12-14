@@ -1,14 +1,10 @@
 ---
 name: plan-change
-description: Plan changes across modules, APIs, schemas, CI or harness boundaries. Prioritize risk and reversibility. Skip routine local edits and read-only research.
+description: Plan cross-module, API, schema, CI or harness changes. Skip routine edits and research.
 ---
 
 # Plan a change
 
-Inspect entry points, callers, related implementations and tests. Use `references/plan-template.md` to capture the following before editing.
+Inspect entry points, callers, related code and tests. Use `references/plan-template.md` to compare options, assumptions, risks, affected users and rollback. Map each acceptance example to files, invariants and exact fast and full checks.
 
-- Explain the decision, alternatives, assumptions, affected users and rollback strategy.
-- Tie acceptance examples to allowed files, intended changes, protected invariants and exact fast and full checks. Limit edits to the same contract.
-- Obtain explicit approval before breaking schemas or public APIs, adding dependencies or changing security policy.
-
-Verify each increment. Run the agreed checks on the final diff and report the target, observed results and any gaps.
+Obtain explicit approval for breaking schema or API changes, new dependencies and security changes. In a Sol parent, record the decision and constraints once in the case. Review the draft, edit scope and check commands before saving the plan. A plan grants no execution rights. Verify increments and report final results and gaps.

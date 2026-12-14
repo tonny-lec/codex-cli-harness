@@ -1,0 +1,277 @@
+"""Bounded views over current public records. No prompts, logs or second case store."""
+from collections import Counter
+
+from acceptance import BOUND, receipt
+from budget import retry_remaining, usage
+from protocol import Stop, decode, ident, is_hash, regular, require
+
+STAGES = {"study": "調査", "compare": "比較", "run": "実装", "review": "レビュー", "verify": "検査"}
+LABELS = {"running": "実行中", "succeeded": "完了", "failed": "失敗", "interrupted": "中断",
+          "partial": "一部未検証", "planned": "計画あり", "checked": "候補検査済み", "decided": "方針確定",
+          "research": "調査可能", "input_changed": "入力変更", "needs_scope": "範囲待ち",
+          "incomplete": "未完了", "unknown": "不明", "not_run": "未実施", "not_recorded": "記録なし",
+          "passed": "合格", "unavailable": "実行不可", "skipped": "スキップ", "no_target": "対象なし",
+          "recheck_failed": "再検査失敗", "recheck_interrupted": "再検査中断", "changed": "検証中に変更",
+          "artifact_invalid": "成果物無効", "superseded": "失効",
+          "recheck_incomplete": "再検査未完了", "timeout": "時間切れ"}
+KINDS = {"decision": "決定", "constraint": "条件", "open": "未解決", "risk": "懸念", "rejected": "却下"}
+
+
+def short(value, length=140):
+    clean = " ".join("".join(c if c.isprintable() else " " for c in value).split())
+    return clean if len(clean) <= length else clean[:length] + "…"
+
+
+def project_record(path, project, case, run):
+    """An application receipt is historical evidence, never a current verification."""
+    if not run:
+        return {"status": "not_recorded"}
+    file = receipt(path, case, run)
+    if not file.exists() and not file.is_symlink():
+        return {"status": "not_recorded"}
+    try:
+        row = decode(regular(file, 16384))
+        check = row["project"]
+        require((row["project_id"], row["case_id"], row["run_id"]) == (project, case, run)
+                and is_hash(row["approval_digest"]) and is_hash(row["candidate_sha256"])
+                and is_hash(row["patch_sha256"]) and row["applied"] is True
+                and isinstance(row["ended_at"], str)
+                and check["status"] in ("passed", "failed", "timeout", "interrupted", "unknown", "not_run", "changed"))
+        if check["status"] == "passed":
+            require(row["outcome"] == "succeeded" and check["exit"] == 0 and check["changed"] is False
+                    and is_hash(check["snapshot"]))
+        return dict(status=check["status"], applied=True, historical=True, ended_at=short(row["ended_at"], 40),
+                    candidate=row["candidate_sha256"], patch=row["patch_sha256"])
+    except (Stop, OSError, ValueError, TypeError, KeyError):
+        return {"status": "unknown", "applied": None}
+
+
+def current(op, state, active=None):
+    if state["input_state"] != "current" or state["status"] in ("superseded", "artifact_invalid"):
+        return False
+    if op["action"] in ("study", "compare"):
+        if op["status"] in ("succeeded", "partial"):
+            # status alone cannot establish that the study's evidence survived a refresh.
+            return None if active is None else bool(active.intersection(op.get("item_ids") or []))
+        if not state["operation"] or op["id"] != state["operation"]["id"]:
+            return False
+        # A later revision can reflect new input without replacing the last operation.
+        if op["status"] != "running" and state["revision"] != op["revision"] + 1:
+            return None
+        return True
+    return (state["plan_valid"] and op["plan_id"] == state["plan_id"] and op["run_id"] == state["run_id"]
+            and op.get("input_sha256") == state["input_sha256"])
+
+
+def summarize_op(op, state, active=None):
+    if not op:
+        return None
+    return {k: op[k] for k in ("id", "action", "status", "reason", "elapsed_ms", "request_id",
+                                "run_id", "origin", "revision", "metrics_complete")} | {
+        "current": current(op, state, active),
+        "approval_recorded": bool(is_hash(op["approval_digest"]) and ident(op["reference"]))}
+
+
+def details(client, state):
+    case, revision = state["case_id"], state["revision"]
+
+    def read(action, *args):
+        doc = client.call(action, case, *args)
+        require(all(doc[k] == state[k] for k in BOUND) and doc["input_state"] == state["input_state"]
+                and doc["plan_valid"] == state["plan_valid"] and doc["status"] == state["status"],
+                "revision_conflict", 4)
+        return doc["data"]
+
+    view = read("show")
+    latest = {}
+    active = {i["id"] for i in view["items"] if not i.get("retired") and i["id"] not in view["expired"]}
+    history = client.history(case, revision)
+    for op in history:
+        if not current(op, state, active):
+            continue
+        latest.setdefault(op["action"], summarize_op(op, state, active))
+    result = dict(latest=latest, artifact_available=False, review={"status": "not_run"},
+                  budget=usage(client, history))
+    recent = state["operation"]
+    if recent and current(recent, state, active) and recent["status"] in ("failed", "partial", "interrupted"):
+        result["budget"]["retry_remaining"] = retry_remaining(client, history, recent)
+    if state["input_state"] != "current" or state["status"] in ("superseded", "artifact_invalid"):
+        result["review"]["status"] = "superseded" if state["run_id"] else "unknown"
+        return result
+    expired = set(view["expired"])
+    records = [r for r in view["items"] if r["kind"] in KINDS and r["id"] not in expired and not r.get("retired")]
+    # Keep references to original text even when a display is abbreviated.
+    records.sort(key=lambda r: list(KINDS).index(r["kind"]))
+    result.update(conditions=[dict(id=r["id"], kind=r["kind"], origin=r["origin"], text=short(r["text"]))
+                              for r in records[:12]], omitted=max(0, len(records) - 12), expired=len(expired))
+    if state["plan_valid"]:
+        plan = read("plan", "--revision", revision)
+        result["check_count"] = len(plan["task"]["checks"])
+        result["manual"] = [short(x) for x in plan["manual"][:4]]
+    if state["plan_valid"] and state["run_id"] and state["status"] != "running":
+        rows = read("checks", "--run", state["run_id"])["rows"]
+        result["phases"] = {group: dict(Counter(row["status"] for row in rows
+                            if (row["holdout"] if group == "holdout" else row["phase"] == group)))
+                            for group in ("before", "after", "replay", "holdout")}
+        result["problems"] = [short(r["id"], 40) for r in rows
+                              if not r["holdout"] and r["status"] == "failed"][:5]
+    review = latest.get("review")
+    if review:
+        stored = view["review"]
+        if (review["status"] in ("succeeded", "partial") and stored.get("operation_id") == review["id"]
+                and stored.get("candidate") == state["candidate_sha256"] and stored["run_id"] == state["run_id"]):
+            result["review"] = dict(status=review["status"], coverage=stored["coverage"],
+                                    findings=len(stored["findings"]), unchecked=len(stored["unchecked"]),
+                                    omitted=stored["omitted"])
+        else:
+            result["review"] = {"status": "unknown" if review["status"] == "succeeded" else review["status"]}
+    if state["status"] == "checked" and state["verification"]["status"] == "passed":
+        data = read("artifacts", "--run", state["run_id"])
+        result["artifact_available"] = bool(data["patch"]["verified"] and data["run_id"] == state["run_id"]
+                                            and data["plan_id"] == state["plan_id"])
+        if result["artifact_available"]:
+            result["patch_sha256"] = data["patch"]["sha256"]
+            result["changed_count"] = len(data["changed"])
+    read("status")
+    return result
+
+
+def next_action(view):
+    status, op = view["status"], view["operation"] or {}
+    if not op.get("current"):
+        op = {}
+    project = view["project"]
+    if project["status"] == "unknown":
+        return "適用記録を確定できません。原本と検証状況を確認し、再適用を保留してください"
+    if project.get("applied"):
+        if project["status"] != "passed":
+            return "適用済み。全体検証の結果と原本を確認し、未達の原因を調べてください"
+        return "適用時の全体検証は合格。現在の差分と追加変更を確認して報告してください"
+    if view["input_state"] == "needs_scope":
+        return "共有してよい対象を選び、scope で指定してください"
+    if status == "artifact_invalid":
+        return "適用を保留し、パッチと保存記録の破損・不一致を確認してください"
+    if view["input_state"] != "current" or status == "superseded":
+        return "古い計画の利用を止め、入力と要件を見直して refresh または scope で再確認してください"
+    if status == "running" or op.get("status") == "running":
+        return "完了または重要な変化を待ち、同じ依頼の status を確認してください"
+    details = view.get("details")
+    if details:
+        budget = details["budget"]
+        if budget.get("retry_remaining") == 0:
+            return "同じ対象の試行上限に達しました。反例と前提を親に戻し、方針を見直してください"
+        if op.get("action") == "review" and op["status"] == "partial":
+            return "レビュー範囲が不完全です。差分と除外箇所を確認し、分割を検討してください"
+        needed = None
+        if op.get("status") in ("failed", "partial", "interrupted"):
+            needed = op["action"]
+        elif status == "checked" and details["review"]["status"] != "succeeded":
+            needed = "review"
+        elif status == "planned":
+            needed = "run"
+        if needed and (not budget["remaining"] or not budget["stages"][needed]["remaining"]):
+            return STAGES[needed] + "の試行枠がありません。追加実行せず親へ戻してください"
+    if (status in ("failed", "interrupted", "incomplete") or status.startswith("recheck_")
+            or op.get("status") in ("failed", "partial", "interrupted")):
+        return "失敗・中断・未確認箇所を照合し、再試行の根拠と残予算を確認してください"
+    if status == "checked":
+        info = view.get("details")
+        if info is None:
+            return "resume で直近のレビューと成果物を照合してください"
+        review = info["review"]
+        if review["status"] != "succeeded" or not info["artifact_available"]:
+            return "独立レビューと成果物の確認が必要です。直近の履歴を確認してください"
+        if (view["verification"]["manual_count"] or view["open_count"] or review["findings"]
+                or review["unchecked"] or review["omitted"]):
+            return "手動確認待ち。指摘・未確認点・未解決事項の採否を記録してください"
+        return "実際の差分と全体検証を確認し、適用の承認対象を下見してください"
+    if view["plan_valid"]:
+        return "計画と検査内容を確認し、実行対象を下見して承認を照合してください"
+    if status == "decided":
+        return "draft で条件を確認し、編集と検査の範囲を決めてください"
+    last = view["operation"]
+    if last and last["action"] in ("study", "compare") and not last["current"]:
+        if last["current"] is None:
+            if details:
+                return "現在の入力で調査・比較の要否を見直し、下見で残りの試行枠を確認してください"
+            return "resume で調査・比較の根拠が有効か照合してください"
+        return "以前の調査・比較の根拠を確認できません。現在の範囲で再調査の要否を判断してください"
+    return "根拠と反証を確認し、質問に答えるか次の調査・判断を選んでください"
+
+
+def dashboard(client, path, case, resume):
+    state = client.call("status", case)
+    view = {k: state[k] for k in ("project_id", "case_id", "revision", "status", "stage", "plan_valid",
+                                   "plan_id", "run_id", "input_state", "open_count", "attempt", "max_attempts")}
+    if state["input_state"] != "current" or state["status"] in ("superseded", "artifact_invalid"):
+        view["attempt"] = view["max_attempts"] = None
+    view.update(goal=short(state["goal"]), operation=summarize_op(state["operation"], state),
+                input_invalidations=state["input_invalidations"],
+                approval_required=state["approval"]["required"],
+                project=project_record(path, client.project, case, state["run_id"]),
+                verification={k: v for k, v in state["verification"].items() if k != "project"})
+    if resume:
+        view["details"] = details(client, state)
+        op = view["operation"]
+        if op and op["current"] is None and op["status"] in ("succeeded", "partial"):
+            latest = view["details"]["latest"].get(op["action"])
+            op["current"] = bool(latest and latest["id"] == op["id"])
+    view["next"] = next_action(view)
+    return view
+
+
+def render(view):
+    v, op = view["verification"], view["operation"]
+    out = [f"案件  {view['case_id']}  版 {view['revision']}  {view['goal']}",
+           f"状態  {LABELS[view['status']]}  入力 {view['input_state']}  無効化 {view['input_invalidations']} 回"
+           f"  未解決 {view['open_count']} 件"]
+    if view["plan_id"]:
+        out.append(f"計画  {view['plan_id']}  " + ("有効" if view["plan_valid"] else "無効"))
+    if view["run_id"]:
+        trial = "再試行中" if (view["attempt"] or 0) > 1 and view["status"] == "running" else "試行"
+        attempt = "不明" if view["attempt"] is None else str(view["attempt"])
+        out.append(f"実行  {view['run_id']}  {trial} {attempt} / 上限 {view['max_attempts'] or '不明'}")
+    if op:
+        title = {True: "直近", False: "過去の操作", None: "直近の記録（根拠未照合）"}[op["current"]]
+        clock = "経過" if op["metrics_complete"] else "途中記録"
+        out.append(f"{title}  {STAGES[op['action']]} {LABELS[op['status']]}  {clock} {op['elapsed_ms']/1000:.1f} 秒"
+                   f"  {op['request_id'] or op['id']}  {op['reason'] or ''}".rstrip())
+    scope = "候補" if v["scope"] == "candidate" else "変更前"
+    if v["status"] == "running" and op and op["action"] in ("study", "compare", "review"):
+        out.append("検査結果  操作の終了後に再確認")
+    else:
+        out.append(f"{scope}検査（{LABELS[v['status']]}） 合格 {v['passed']}  失敗 {v['failed']}"
+                   f"  未実施 {v['not_run']}  不可 {v['unavailable']}  省略 {v['skipped']}  手動 {v['manual_count']}")
+    if "details" in view:
+        d = view["details"]
+        budget = d["budget"]
+        out.append(f"案件の試行枠  残り {budget['remaining']} / {budget['limit']}  "
+                   f"途中記録 {budget['incomplete']} 件  同時実行上限 {budget['jobs']}")
+        if d["latest"]:
+            out.append("工程別の直近記録  " + "  ".join(f"{name} {LABELS[d['latest'][key]['status']]}"
+                       for key, name in STAGES.items() if key in d["latest"]))
+        for row in d.get("conditions", []):
+            out.append(f"{KINDS[row['kind']]} #{row['id']} ({row['origin']})  {row['text']}")
+        if d.get("omitted"):
+            out.append(f"ほか {d['omitted']} 件は show で確認")
+        for item in d.get("manual", []):
+            out.append(f"手動確認  {item}")
+        for key, label in (("before", "変更前"), ("replay", "旧版で再現"), ("after", "変更後"), ("holdout", "うち独立")):
+            counts = d.get("phases", {}).get(key)
+            if counts:
+                out.append(label + "  " + "  ".join(f"{LABELS[k]} {n}" for k, n in counts.items()))
+        if d.get("problems"):
+            out.append("失敗した検査  " + "  ".join(d["problems"]))
+        r = d["review"]
+        line = "レビュー  " + LABELS[r["status"]]
+        if "findings" in r:
+            line += f"  指摘 {r['findings']}  未確認 {r['unchecked']}  除外 {r['omitted']}  {r['coverage']}"
+        out.append(line)
+        if d["artifact_available"]:
+            out.append(f"差分  {d['changed_count']} ファイル  artifacts {view['case_id']} --run {view['run_id']}")
+    project = view["project"]
+    out.append("全体検証  " + LABELS[project["status"]] + ("（適用時の記録）" if project.get("historical") else ""))
+    if view["approval_required"]:
+        out.append("承認要  実行前に対象を下見し、人の許可範囲と照合")
+    out.append("次の操作  " + view["next"])
+    return "\n".join(out)

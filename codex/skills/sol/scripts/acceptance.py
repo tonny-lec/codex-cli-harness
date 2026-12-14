@@ -1,0 +1,273 @@
+"""Confirm an exact reviewed candidate. Never run commands from Sol's output."""
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+
+from protocol import Stop, count, digest, execute, ident, is_hash, regular, require, sha, strings
+
+VERIFY = ".codex/verify.sh"
+EMPTY_CHECKS = {
+    "474c93733f0ce27ad93744e63bbe59489b90ebc87198918d039ac3a2dae3536e",  # old no-op contract
+    "c8bdc517ec88344915130df0ada715e89a76d52b9f6fd014e31a5a648d1b52a8",  # exit 78 template
+}
+BOUND = ("project_id", "case_id", "revision", "plan_id", "run_id", "source", "input_sha256",
+         "candidate_sha256", "verification", "open_count")
+
+
+def current(doc, case, opts, expected=None):
+    v = doc["verification"]
+    require(doc["case_id"] == case and doc["revision"] == int(opts["revision"])
+            and doc["plan_id"] == opts["plan"] and doc["run_id"] == opts["run"]
+            and doc["input_state"] == "current" and doc["plan_valid"] and doc["status"] == "checked"
+            and is_hash(doc["input_sha256"]) and is_hash(doc["candidate_sha256"])
+            and v["scope"] == "candidate" and v["status"] == "passed" and v["source"] in ("creation", "recheck")
+            and (expected is None or all(doc[k] == expected[k] for k in BOUND)), "candidate_not_current", 4)
+
+
+def latest(history, action, doc):
+    op = next((o for o in history if o["action"] == action and o["run_id"] == doc["run_id"]), None)
+    require(op and op["status"] == "succeeded" and op["metrics_complete"] and op["reason"] is None
+            and op["origin"] == "parent" and is_hash(op["approval_digest"]) and ident(op["reference"])
+            and op["plan_id"] == doc["plan_id"] and op["input_sha256"] == doc["input_sha256"]
+            and op["candidate"] == doc["candidate_sha256"], action + "_not_confirmed", 4)
+    return op
+
+
+def evidence(client, doc, plan, checks):
+    history = client.history(doc["case_id"], doc["revision"])
+    run = latest(history, "run", doc)
+    review = latest(history, "review", doc)
+    report = doc["data"]["review"]
+    require(run["model_calls"] >= 1 and run["revision"] < review["revision"] and review["model_calls"] == 1
+            and report["operation_id"] == review["id"] and report["status"] == "succeeded"
+            and report["origin"] == "sol" and report["run_id"] == doc["run_id"]
+            and report["candidate"] == doc["candidate_sha256"] and report["diff_included"] is True
+            and report["coverage"] == review["coverage"] == "diff_provided"
+            and report["omitted"] == review["omitted"] == 0 and isinstance(report["findings"], list)
+            and strings(report["unchecked"]) and len(report["findings"]) == review["findings"]
+            and len(report["unchecked"]) == review["unchecked_count"], "review_incomplete", 4)
+    v = doc["verification"]
+    recheck = any(o["action"] == "verify" and o["run_id"] == doc["run_id"] for o in history)
+    require(recheck == (v["source"] == "recheck"), "recheck_mismatch", 4)
+    verified = latest(history, "verify", doc) if recheck else run
+    rows, manual = checks["rows"], checks["manual"]
+    require(strings(manual) and manual == plan["manual"] and len(manual) == v["manual_count"]
+            and isinstance(rows, list) and len(rows) == v["passed"] <= verified["check_calls"], "missing_checks", 4)
+    expected = {}
+    for check in plan["task"]["checks"]:
+        phases = ["after"]
+        if "replay" in check:
+            phases.append("replay")
+        elif "post" not in check:
+            phases.append("before")
+        for phase in phases:
+            expected[phase, check["id"]] = check
+    require(len(expected) == len(rows), "missing_checks", 4)
+    for row in rows:
+        phase = row["phase"]
+        check = expected.pop((phase, row["id"]), None)
+        require(check and row["status"] == "passed" and row["matched"] is True and not row.get("reason")
+                and row["holdout"] is ("holdout" in check) and count(row["exit"]), "invalid_check", 4)
+        negative = phase == "replay" or (phase == "before" and "red" in check)
+        require(0 < row["exit"] < 126 if negative else row["exit"] == 0, "unexpected_exit", 4)
+    return {"run_operation": run["id"], "review_operation": review["id"], "check_operation": verified["id"],
+            "manual": len(manual), "findings": len(report["findings"]), "unchecked": len(report["unchecked"]),
+            "evidence_sha256": digest([report, rows, manual])}
+
+
+def git(client, cwd, *args, patch=b""):
+    env = dict(client.env, GIT_OPTIONAL_LOCKS="0", GIT_CEILING_DIRECTORIES=str(cwd.parent))
+    rc, out = execute(["git", *args], cwd, env, 30, patch)
+    require(rc == 0, "git_check_failed", 4)
+    return out
+
+
+def snapshot(client, extra=()):
+    """Hash the check and edits. Use metadata only for unrelated files, which may be protected."""
+    root = client.root
+    state = {}
+    if (root / ".git").exists():
+        state["index"] = sha(git(client, root, "ls-files", "-sz"))
+        state["head"] = sha(git(client, root, "status", "--porcelain=v2", "--branch", "-uno", "-z"))
+        names = git(client, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        paths = {os.fsdecode(n) for n in names.split(b"\0") if n}
+    else:
+        paths = set()
+        def fail(error):
+            raise error
+        for folder, dirs, files in os.walk(root, onerror=fail):
+            for entry in files + [d for d in dirs if (Path(folder) / d).is_symlink()]:
+                paths.add(str((Path(folder) / entry).relative_to(root)))
+            require(len(paths) <= 50000, "snapshot_limit", 4)
+    paths.update([VERIFY, *extra])
+    require(len(paths) <= 50000, "snapshot_limit", 4)
+    files = {}
+    for name in sorted(paths):
+        path = root / name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            files[name] = None
+            continue
+        files[name] = [info.st_mode, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+        if name == VERIFY or name in extra:
+            files[name].append(sha(regular(path, 4194304)))
+    return digest([state, files])
+
+
+def patch_bytes(client, doc, *, reviewed):
+    info = doc["data"]["patch"]
+    require(info["verified"] is True and is_hash(info["sha256"]), "patch_unverified", 4)
+    path = Path(info["path"])
+    require(path.is_absolute() and path.is_relative_to(client.state) and ".." not in path.parts
+            and path.resolve(strict=True) == path and path.stat().st_nlink == 1, "unsafe_artifact")
+    # Screen the whole patch before review, including the portion a partial review may omit.
+    limit = min(1024 * 1024, client.caps["diff_limit"]) if reviewed else 4 * 1024 * 1024
+    patch = regular(path, limit)
+    require(patch and sha(patch) == info["sha256"]
+            and (not reviewed or len(patch) == doc["data"]["review"]["diff_bytes"]), "patch_changed", 4)
+    return patch
+
+
+def screen_review(client, preview):
+    target = preview["approval"]["target"]
+    case, run = target["case_id"], target["run_id"]
+    doc = client.call("artifacts", case, "--run", run)
+    current(doc, case, dict(revision=target["revision"], plan=target["plan_id"], run=run), preview)
+    require(doc["data"]["run_id"] == run and doc["data"]["plan_id"] == target["plan_id"], "wrong_artifact", 4)
+    client.guard(fields=patch_bytes(client, doc, reviewed=False).decode("utf-8"))
+
+
+def simulate(client, task, changed, patch):
+    """Use Git itself to interpret the patch in isolation, then compare the actual file set."""
+    require(strings(changed) and changed and len(set(changed)) == len(changed)
+            and strings(task["edit"]) and strings(task["required"])
+            and set(task["required"]) <= set(changed) <= set(task["edit"]), "outside_scope", 4)
+    root = client.root
+    with tempfile.TemporaryDirectory(dir=client.env["TMPDIR"]) as tmp:
+        trial = Path(tmp)
+        before, modes = {}, {}
+        for name in changed:
+            require(name and not any(not part or part.startswith(".") for part in name.split("/"))
+                    and "\\" not in name and Path(name).name.lower() not in ("agents.md", "agents.override.md"),
+                    "unsafe_edit", 4)
+            source = root / name
+            require(source.resolve() == source and not any((d / ".git").exists()
+                    for d in source.parents if d != root and d.is_relative_to(root)), "unsafe_edit", 4)
+            if source.exists():
+                require(source.stat().st_nlink == 1 and name in task["include"], "unsafe_edit", 4)
+                modes[name] = stat.S_IMODE(source.stat().st_mode)
+                require(modes[name] <= 0o777, "special_permissions", 4)
+                data = regular(source, 4194304)
+                dest = trial / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
+                dest.chmod(source.stat().st_mode & 0o777)
+                before[name] = data
+        rows = git(client, trial, "apply", "--numstat", "-z", "-", patch=patch).split(b"\0")
+        names = [row.split(b"\t", 2)[2].decode("utf-8") for row in rows if row]
+        require(sorted(names) == sorted(changed), "patch_scope_mismatch", 4)
+        git(client, trial, "apply", "--check", "--whitespace=error-all", "-", patch=patch)
+        git(client, trial, "apply", "--whitespace=error-all", "-", patch=patch)
+        files = {str(p.relative_to(trial)) for p in trial.rglob("*") if not p.is_dir() or p.is_symlink()}
+        require(files == set(changed), "patch_scope_mismatch", 4)
+        expected = {}
+        for name in changed:
+            data = regular(trial / name, 4194304)
+            executable = bool((trial / name).stat().st_mode & 0o111)
+            require(data != before.get(name) and b"\0" not in data
+                    and executable == os.access(root / name, os.X_OK), "patch_mode_or_content", 4)
+            data.decode("utf-8")
+            expected[name] = (sha(data), modes.get(name, 0o600))
+    git(client, root, "apply", "--check", "--whitespace=error-all", "-", patch=patch)
+    return expected
+
+
+def receipt(path, case, run):
+    return path.parent / ("project-" + digest([case, run]) + ".json")
+
+
+def record(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as out:
+        json.dump(data, out)
+    os.replace(out.name, path)
+
+
+def apply(client, path, case, opts, consent):
+    require(ident(opts.get("run")) and is_hash(opts.get("plan")), "target_required", 2)
+    output = receipt(path, case, opts["run"])
+    if output.exists() or output.is_symlink():
+        raise Stop("application_recorded", 4, next="resume で適用記録と原本を照合してください")
+    doc = client.call("artifacts", case, "--run", opts["run"])
+    current(doc, case, opts)
+    data = doc["data"]
+    require(data["run_id"] == opts["run"] and data["plan_id"] == opts["plan"], "wrong_artifact", 4)
+    plan = client.call("plan", case, "--revision", doc["revision"])
+    checks = client.call("checks", case, "--run", opts["run"])
+    for response in (plan, checks):
+        current(response, case, opts, doc)
+    client.guard([VERIFY, *data["changed"], *plan["data"]["files"]], task=plan["data"]["task"])
+    inspected = evidence(client, doc, plan["data"], checks["data"])
+    patch = patch_bytes(client, doc, reviewed=True)
+    client.guard(fields=patch.decode("utf-8"))
+    expected = simulate(client, plan["data"]["task"], data["changed"], patch)
+    script = client.root / VERIFY
+    require(script.is_file() and os.access(script, os.X_OK) and script.resolve() == script
+            and sha(regular(script, 1048576)) not in EMPTY_CHECKS,
+            "full_check_required", 4)
+    target = {k: doc[k] for k in BOUND}
+    target.update(action="apply", patch_sha256=sha(patch), changed=data["changed"], **inspected,
+                  project_sha256=snapshot(client, expected), task_sha256=digest(plan["data"]["task"]),
+                  command=[VERIFY, "--full"], script_sha256=sha(regular(script, 1048576)), timeout=client.timeout)
+    approval = {"required": True, "target": target, "digest": digest(target)}
+    if "approval" not in opts:
+        raise Stop("approval_required", 3, approval=approval, applied=False)
+    # A separate reference is required for explicit disposition of any outstanding manual items.
+    human = consent(client, approval, resolution=any(target[k] for k in ("manual", "unchecked", "findings", "open_count")))
+    latest_doc = client.call("artifacts", case, "--run", opts["run"])
+    current(latest_doc, case, opts, doc)
+    require(latest_doc["data"] == data and patch_bytes(client, latest_doc, reviewed=True) == patch
+            and snapshot(client, expected) == target["project_sha256"], "changed", 4)
+    report = {k: doc[k] for k in BOUND}
+    report.update(applied=False, project={"status": "not_run"}, approval_digest=human["digest"],
+                  reference=human["reference"], resolution=human.get("resolution"), patch_sha256=sha(patch),
+                  started_at=datetime.now(timezone.utc).isoformat())
+    with output.open("x") as f:
+        json.dump(report, f)
+    git(client, client.root, "apply", "--whitespace=error-all", "-", patch=patch)
+    report["applied"] = True
+    code = 1
+    try:
+        record(output, report)
+        for name, (fingerprint, mode) in expected.items():
+            dest = client.root / name
+            with os.fdopen(os.open(dest, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+                meta = os.fstat(f.fileno())
+                require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and dest.resolve() == dest
+                        and sha(f.read(4194305)) == fingerprint, "applied_files_changed", 4)
+                if stat.S_IMODE(meta.st_mode) != mode:
+                    os.fchmod(f.fileno(), mode)
+                require(os.path.samestat(dest.lstat(), meta) and stat.S_IMODE(dest.stat().st_mode) == mode,
+                        "permissions_changed", 4)
+        require(sha(regular(script, 1048576)) == target["script_sha256"], "applied_files_changed", 4)
+        before = snapshot(client, expected)
+        rc, log = execute([str(script), "--full"], client.root, client.env, client.timeout, combined=True)
+        after = snapshot(client, expected)
+        unset = rc == 78 and b"CODEX_VERIFY_UNCONFIGURED" in log
+        state = "not_run" if unset else "failed" if rc else "passed" if before == after else "changed"
+        report["project"] = {"status": state, "exit": rc, "snapshot": after, "changed": before != after}
+        code = {"passed": 0, "failed": 1}.get(state, 4)
+    except (Stop, OSError, KeyboardInterrupt) as exc:
+        code = exc.status if isinstance(exc, Stop) else 130 if isinstance(exc, KeyboardInterrupt) else 1
+        report["project"] = {"status": {124: "timeout", 130: "interrupted"}.get(code, "unknown")}
+    report.update(ended_at=datetime.now(timezone.utc).isoformat(), outcome="succeeded" if not code else "incomplete")
+    try:
+        record(output, report)
+    except OSError as exc:
+        raise Stop("receipt_failed", 1, applied=True, project=report["project"]) from exc
+    if code:
+        raise Stop("project_check_" + report["project"]["status"], code, **report)
+    return report
