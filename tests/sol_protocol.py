@@ -25,8 +25,9 @@ CAPS = {
 }
 STUB = '''#!/usr/bin/env python3
 from pathlib import Path
-import json,sys
+import hashlib,json,os,sys
 folder = Path(__file__).parent
+assert "SOL_BRIDGE_DIR" not in os.environ
 assert sys.argv[1] == "case"
 action = sys.argv[2]
 with (folder/"log").open("a") as f:
@@ -35,7 +36,10 @@ if action == "capabilities":
     sys.stdout.buffer.write((folder/"response").read_bytes())
     sys.exit(int((folder/"code").read_text()))
 reply = json.loads((folder/"base").read_bytes())
-reply.update(command=action, project_id="a"*64, data={"total":0, "cases":[]})
+root = Path.cwd()
+meta = root.stat()
+project = hashlib.sha256(json.dumps([os.fsencode(root).hex(), meta.st_dev, meta.st_ino]).encode()).hexdigest()
+reply.update(command=action, project_id=project, data={"total":0, "cases":[]})
 if action == "list" and (folder/"list-error").exists():
     reply["data"] = dict(total=1, cases=[dict(case_id="case-a", error=(folder/"list-error").read_text())])
 if (folder/"other").exists():
@@ -265,17 +269,175 @@ runpy.run_path(sys.argv[0], run_name="__main__")"""
         self.cli("track", "example", exit=2)
         self.assertEqual(list(self.repo.iterdir()), [])
 
+    def test_git_managed_home_has_a_private_registration_override(self):
+        (self.home / ".git").mkdir()
+        private = self.root / "個人用 SENSITIVE_TEST"
+        state = self.root / "state"
+        env = dict(self.env, SOL_STATE_DIR=str(state))
+        for args in (["doctor", "--read-only"], ["doctor", "--bin", self.sol], ["list"]):
+            blocked = self.cli(*args, env=env, exit=1)
+            self.assertEqual(blocked["error"]["code"], "unsafe_home")
+            self.assertEqual(blocked["reason"], "git_managed")
+            self.assertIn("SOL_BRIDGE_DIR", blocked["next"])
+        self.assertFalse((self.root / "log").exists())
+        env["SOL_BRIDGE_DIR"] = str(private)
+        view = self.cli("doctor", "--read-only", env=env)
+        self.assertFalse(view["enabled"])
+        self.assertEqual(view["runtime"]["registration_source"], "explicit")
+        self.assertFalse(private.exists() or state.exists())
+        result = self.cli("enable", "--bin", self.sol, env=env)
+        self.assertEqual(result["runtime"]["registration_source"], "explicit")
+        self.assertEqual(result["runtime"]["installation"], "global")
+        self.assertEqual(private.stat().st_mode & 0o777, 0o700)
+        self.assertFalse((self.config / "sol-bridge").exists())
+        marker, = private.glob("*.json")
+        before = marker.read_bytes()
+        # A new shell needs only the selected registration path. No state, binary or PATH override.
+        again = dict(self.env, SOL_BRIDGE_DIR=str(private), PATH=".:")
+        self.assertEqual(self.cli("list", env=again)["data"]["total"], 0)
+        self.assertTrue(self.cli("doctor", "--read-only", env=again)["enabled"])
+        self.assertEqual(marker.read_bytes(), before)
+        other = self.root / "other"
+        for key, code in (("CODEX_HOME", "home_changed"), ("SOL_STATE_DIR", "state_changed")):
+            for args in (["list"], ["doctor", "--read-only"]):
+                self.assertEqual(self.cli(*args, env=dict(again, **{key: str(other)}), exit=1)["error"]["code"], code)
+        self.assertFalse(other.exists())
+        self.cli("disable", env=again)
+        self.assertFalse(marker.exists())
+
+    def test_read_only_diagnosis_has_no_writes_or_child_processes(self):
+        self.cli("enable", "--bin", self.sol)
+        guard = """import os, runpy, sys
+def audit(event, args):
+    if event == 'open':
+        if args[2] & (os.O_CREAT | os.O_RDWR | os.O_WRONLY | os.O_TRUNC | os.O_APPEND):
+            raise AssertionError(event)
+    if event in ('os.mkdir', 'os.remove', 'os.rename', 'os.chmod', 'os.system', 'subprocess.Popen',
+                 'os.exec', 'os.posix_spawn', 'tempfile.mkdtemp', 'socket.connect'):
+        raise AssertionError(event)
+sys.addaudithook(audit)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+        log = (self.root / "log").read_bytes()
+        env = dict(self.env, SOL_TMPDIR=str(self.repo), PATH="")
+        p = subprocess.run([sys.executable, "-IB", "-c", guard, BRIDGE, "doctor", "--read-only"],
+                           cwd=self.repo, env=env, text=True, capture_output=True, timeout=10)
+        self.assertEqual(p.returncode, 0, p.stdout[:300] + p.stderr[:300])
+        result = json.loads(p.stdout)
+        self.assertTrue(result["read_only"] and result["enabled"])
+        self.assertEqual(result["runtime"]["storage"], "untested")
+        self.assertEqual(result["runtime"]["sol_probe"], "untested")
+        self.assertEqual(result["runtime"]["temporary"], "unavailable")
+        self.assertEqual(result["runtime"]["sol_binary"], "found")
+        self.assertNotIn(str(self.root), p.stdout + p.stderr)
+        self.sol.rename(self.root / "offline")
+        missing = self.cli("doctor", "--read-only")
+        self.assertEqual(missing["runtime"]["sol_binary"], "unavailable")
+        self.assertIn("Sol", missing["next"])
+        # The outer check is also an inspection only. Even git must not run.
+        (self.repo / ".git").mkdir()
+        (self.root / ".codex-harness-profile").write_text(f"profile=legacy\nproject_rel={self.repo.name}\n")
+        verifier = self.root / "verify.sh"
+        verifier.write_text('#!/bin/sh\ntest "$1" = --full && touch ran\n')
+        verifier.chmod(0o700)
+        env["SOL_BRIDGE_DIR"] = str(self.root / "new-private")
+        p = subprocess.run([sys.executable, "-IB", "-c", guard, BRIDGE, "doctor", "--read-only",
+                            "--harness-root", self.root], cwd=self.repo, env=env, text=True, capture_output=True, timeout=10)
+        self.assertEqual(p.returncode, 0, p.stdout[:300] + p.stderr[:300])
+        runtime = json.loads(p.stdout)["runtime"]
+        self.assertEqual(runtime["full_check"], "outer")
+        self.assertEqual(runtime["full_check_execution"], "untested")
+        self.assertEqual(runtime["git"], "untested")
+        self.assertFalse((self.root / "new-private").exists() or (self.root / "ran").exists())
+        self.assertNotIn(str(self.root), p.stdout + p.stderr)
+        verifier.write_text('#!/usr/bin/env bash\ntest "$1" = --full && touch ran\n')
+        report = self.cli("doctor", "--read-only", "--harness-root", self.root, env=env)
+        self.assertEqual(report["runtime"]["full_check"], "unconfirmed")
+        self.assertIn("PATH", report["next"])
+        self.cli("doctor", "--read-only", "--sandbox", exit=2)
+        self.assertEqual((self.root / "log").read_bytes(), log)
+
+    def test_read_only_checks_storage_and_registration_before_starting_any_program(self):
+        (self.home / ".git").mkdir()
+        env = dict(self.env, SOL_BRIDGE_DIR=str(self.root / "private"))
+        for state in (None, str(self.repo / "cases"), "relative"):
+            selected = dict(env, SOL_STATE_DIR=state) if state else env
+            refused = self.cli("doctor", "--read-only", env=selected, exit=1)
+            self.assertEqual(refused["error"]["code"], "unsafe_state")
+            self.assertIn("SOL_STATE_DIR", refused["next"])
+        self.assertFalse((self.root / "private").exists())
+        self.assertFalse((self.root / "log").exists())
+        env["SOL_STATE_DIR"] = str(self.root / "cases")
+        self.cli("enable", "--bin", self.sol, env=env)
+        before = (self.root / "log").read_bytes()
+        marker, = (self.root / "private").glob("*.json")
+        original = json.loads(marker.read_bytes())
+        for fields, code in [({"project_id": "b" * 64}, "wrong_project"),
+                             ({"binary": "relative"}, "invalid_config"), ({"version": True}, "invalid_config"),
+                             ({"anchor": "b" * 64}, "state_changed")]:
+            marker.write_text(json.dumps(original | fields))
+            for args in (["list"], ["doctor", "--read-only"], ["disable"]):
+                result = self.cli(*args, env=env, exit=1)
+                self.assertEqual(result["error"]["code"], code)
+                self.assertTrue(marker.exists())
+        self.assertEqual(before, (self.root / "log").read_bytes())
+
+    def test_outer_full_dispatch_requires_an_explicit_positive_branch(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from acceptance import outer_dispatch
+        scaffold = (ROOT / "templates/project-codex/.codex/verify.sh").read_bytes()
+        self.assertFalse(outer_dispatch(scaffold))
+        self.assertTrue(outer_dispatch(scaffold.replace(b"unconfigured --full", b"run_suite")))
+        for line in (b'test "$1" = --full && run_suite', b'[ "$1" = "--full" ] || exit 2\nrun_suite',
+                     b'case "$1" in\n--fast) fast ;;\n--full) run_suite ;;\nesac'):
+            self.assertTrue(outer_dispatch(b"#!/bin/sh\nset -eu\n" + line + b"\n"), line)
+        for line in (b'# --full\nrun_suite', b'echo --full', b'test "$#" = 0 || exit 2\nrun_suite',
+                     b'test "$1" != --full && run_suite', b'test "$1" = --full && exit 2',
+                     b'case "$1" in\n--full) exit 2 ;;\nesac', b'case "$1" in\n--fast) fast ;;\nesac',
+                     b'case "$1" in\n--full) run_suite ;;', b'test "$1" = --full\nrun_suite',
+                     b'cat <<END\ntest "$1" = --full && run_suite\nEND', b'test "$1" = --full && # pending'):
+            self.assertFalse(outer_dispatch(b"#!/bin/sh\n" + line + b"\n"), line)
+
+    def test_bad_explicit_location_never_falls_back_or_executes(self):
+        self.cli("enable", "--bin", self.sol)
+        private = self.config / "sol-bridge"
+        link = self.root / "link"
+        link.symlink_to(private)
+        git = self.root / "dotfiles"
+        git.mkdir()
+        (git / ".git").symlink_to("absent")
+        shared = self.root / "shared"
+        shared.mkdir()
+        shared.chmod(0o777)
+        before = (self.root / "log").read_bytes()
+        for directory, reason in (("", "relative"), ("relative", "relative"), (self.repo / "sub", "in_project"),
+                                  (git / "records", "git_managed"), (link, "symlink")):
+            env = dict(self.env, SOL_BRIDGE_DIR=str(directory))
+            for args in (["list"], ["doctor", "--read-only"], ["disable"]):
+                result = self.cli(*args, exit=1, env=env)
+                self.assertEqual(result["error"]["code"], "unsafe_home", directory)
+                self.assertEqual(result["reason"], reason)
+        for directory in (shared, shared / "registration"):
+            bad = self.cli("enable", "--bin", self.sol, exit=1, env=dict(self.env, SOL_BRIDGE_DIR=str(directory)))
+            self.assertEqual(bad["error"]["code"], "unsafe_config")
+        self.assertEqual(list(shared.iterdir()), [])
+        self.assertEqual(before, (self.root / "log").read_bytes())
+        self.assertEqual(self.cli("list")["data"]["total"], 0)
+
     def test_private_legacy_registration_survives_upgrade_without_rewriting_permissions(self):
         # v1 main() sets umask 077 before setup() creates this file with open("x").
         info = self.repo.stat()
         folder = self.config / "sol-bridge"
         folder.mkdir(mode=0o700)
         path = folder / f"{info.st_dev}-{info.st_ino}.json"
+        import hashlib
+        identity = hashlib.sha256(json.dumps([os.fsencode(self.repo).hex(), info.st_dev, info.st_ino]).encode()).hexdigest()
         previous = os.umask(0o077)
         try:
             with path.open("x", encoding="utf-8") as stream:
                 json.dump(dict(version=1, binary=str(self.sol), state=str(self.root / "state"),
-                               project_id="a" * 64, timeout=900), stream)
+                               project_id=identity, timeout=900), stream)
         finally:
             os.umask(previous)
         original = path.read_bytes()
@@ -429,6 +591,13 @@ runpy.run_path(sys.argv[0], run_name="__main__")"""
         self.cli("list", exit=1)
         self.assertEqual(log.read_bytes(), before)
         self.assertEqual(list(self.repo.iterdir()), [])
+
+    def test_mismatched_project_identity_cannot_publish_a_registration(self):
+        (self.root / "other").touch()
+        for command in ("doctor", "enable"):
+            refusal = self.cli(command, "--bin", self.sol, exit=1)
+            self.assertEqual(refusal["error"]["code"], "wrong_project")
+        self.assertFalse((self.config / "sol-bridge").exists())
 
     def test_missing_list_cannot_bind_a_project(self):
         (self.root / "missing-data").touch()

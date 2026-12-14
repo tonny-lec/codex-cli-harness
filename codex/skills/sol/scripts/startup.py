@@ -4,17 +4,13 @@ import json
 import os
 from pathlib import Path
 import shutil
-import stat
 import tempfile
 
+from acceptance import FULL_HINT, inspect_verification
 from budget import lease, limits
-from protocol import Client, Stop, count, decode, digest, is_hash, regular, require, search_path, sha
-
-
-def check_directory(directory, code, *, private=False):
-    info = directory.lstat()
-    require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid()
-            and not info.st_mode & (0o077 if private else 0o022), code)
+from protocol import Client, PLUGIN, Stop, dedicated_scratch, is_hash, require, search_path, sol_executable, temporary
+from registration import (binding, check_directory, policy_home, project_identity, read_config,
+                          registration, source, state_location)
 
 
 def writable(directory, code):
@@ -32,77 +28,83 @@ def writable(directory, code):
         raise Stop(code) from exc
 
 
-def read_config(path):
-    check_directory(path.parent, "unsafe_config", private=True)
-    info = path.lstat()
-    require(info.st_uid == os.getuid() and info.st_nlink == 1 and not info.st_mode & 0o077, "unsafe_config")
-    raw = regular(path, 8192, "unsafe_config")
-    config = decode(raw)
-    require(config["version"] == 1 and is_hash(config["project_id"]) and count(config["timeout"])
-            and 1 <= config["timeout"] <= 3600, "invalid_config")
-    return config, sha(raw)
-
-
 def configured(root, path, *, read_only=False):
-    require(path.is_file() and not path.is_symlink(), "not_enabled")
-    config, registration = read_config(path)
-    require(config.get("root", str(root)) == str(root), "wrong_project")
+    config, signature = registration(root, path)
     state = Path(config["state"])
-    if "SOL_STATE_DIR" in os.environ:
-        request = Path(os.environ["SOL_STATE_DIR"])
-        require(request.is_absolute() and request.resolve() == state, "state_changed")
-    if "anchor" in config:
-        require(state.is_dir() and state.resolve() == state, "state_changed")
-        check_directory(state, "state_changed")
-        anchor = binding(state, config["project_id"])
-        require(anchor == config["anchor"], "state_changed")
     if not read_only:
         require(path.stat().st_mode & 0o200 and os.access(path, os.R_OK | os.W_OK), "registration_read_only")
         if "anchor" in config:
             require(os.access(state / (".sol-bridge-" + config["project_id"]), os.R_OK | os.W_OK),
                     "storage_error")
+    bounds = limits(config.get("limits", {}))
     client = Client(config["binary"], root, state, config["project_id"], config["timeout"],
                     read_only=read_only, config=config)
-    client.registration = registration
-    client.limits = limits(config.get("limits", {}))
+    client.registration = signature
+    client.limits = bounds
     return client
 
 
-def binding(state, identity, *, create=False):
-    """One stable inode for the same project and store, also across Codex installations."""
-    path = state / (".sol-bridge-" + identity)
+def select_harness(config, opts, enabled):
+    if "harness-root" in opts:
+        outer = Path(opts["harness-root"])
+        require(outer.is_absolute(), "invalid_harness_root", 2)
+        require(not enabled or config.get("harness_root") == str(outer), "already_configured")
+        config["harness_root"] = str(outer)
+
+
+def full_check(root, config, client=None):
     try:
-        if create:
-            flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
-            fd = os.open(path, flags, 0o600)
-            os.close(fd)
-        meta = path.lstat()
-    except OSError as exc:
-        raise Stop("storage_error" if create else "state_changed") from exc
-    require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_uid == os.getuid()
-            and not meta.st_mode & 0o077 and meta.st_size == 0, "unsafe_state")
-    return digest([meta.st_dev, meta.st_ino])
+        return inspect_verification(root, config, client=client)[3]
+    except (OSError, Stop):
+        if "harness_root" in config:
+            raise
+        return "unavailable"
+
+
+def report(runtime, **details):
+    runtime["full_check_execution"] = "untested"
+    if runtime.get("sol_binary") == "unavailable":
+        details["next"] = "登録した Sol の場所、実行権限と接続を確認してください"
+    elif runtime["full_check"] == "unconfirmed":
+        details["next"] = FULL_HINT
+    elif runtime.get("temporary") == "unavailable":
+        details["next"] = "作業前に SOL_TMPDIR の指定と接続を確認してください。書き込みは試していません"
+    elif details.get("read_only") and not details["enabled"]:
+        details["next"] = "以前の登録があれば SOL_BRIDGE_DIR を照合してください。新規の場合は通常の doctor で確認します"
+    return dict(runtime=runtime, **details)
+
+
+def local_report(root, path, opts):
+    """No Client here: even constructing one invokes the guard and Sol."""
+    enabled = path.exists()
+    if enabled:
+        config = registration(root, path)[0]
+        limits(config.get("limits", {}))
+    else:
+        state_location(root)
+        config = {}
+    select_harness(config, opts, enabled)
+    runtime = dict(installation="plugin" if PLUGIN else "global", registration_source=source(),
+                   registration="matched" if enabled else "missing", registration_bound="anchor" in config,
+                   full_check=full_check(root, config), git="untested", codex="untested",
+                   storage="untested", locks="untested", sol_probe="untested", sandbox="untested", guard="untested")
+    if enabled:
+        runtime["sol_binary"] = "found" if sol_executable(Path(config["binary"]), root) else "unavailable"
+    scratch = dedicated_scratch(config)
+    runtime["temporary"] = "unavailable" if scratch is not None and not temporary(root, scratch, True) else "untested"
+    return report(runtime, read_only=True, enabled=enabled)
 
 
 def diagnose(client, path, *, prepare=False, sandbox=False):
-    from acceptance import verification
-    full_check = "project"
-    if "harness_root" in client.config:
-        verification(client)
-        full_check = "outer"
-    else:
-        try:
-            verification(client)
-        except (OSError, Stop):
-            full_check = "unavailable"
+    mode = full_check(client.root, client.config, client)
     if path.parent.exists():
         check_directory(path.parent, "unsafe_config", private=True)
     writable(path.parent, "registration_read_only")
     if client.state.exists():
         check_directory(client.state, "storage_error")
     writable(client.state, "storage_error")
-    runtime = dict(sol_probe="unsupported", sandbox="untested", temporary="ok", full_check=full_check,
-                   installation="plugin" if path.parent.parent.name == "harness-plugin" else "global",
+    runtime = dict(sol_probe="unsupported", sandbox="untested", temporary="ok", full_check=mode,
+                   installation="plugin" if PLUGIN else "global", registration_source=source(),
                    storage="untested", locks="untested", registration="ok", guard="ok", home="ok")
     if "scratch" in client.config or "SOL_TMPDIR" in os.environ:
         runtime["scratch_source"] = "dedicated"
@@ -154,6 +156,8 @@ def setup(action, opts, root, path):
     if action == "disable":
         if enabled:
             require(path.is_file(), "unsafe_config")
+            if source() == "explicit":
+                registration(root, path)
             with lease(path, action):
                 path.unlink()
         return {"enabled": False}
@@ -174,23 +178,19 @@ def setup(action, opts, root, path):
         bins = search_path(root)
         binary = opts.get("bin") or (bins and shutil.which("sol", path=bins))
         require(binary and Path(binary).is_absolute(), "sol_unavailable")
-        state = (Path(os.environ["SOL_STATE_DIR"]) if "SOL_STATE_DIR" in os.environ else
-                 Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "sol-dev-harness")
+        state = state_location(root)
         timeout = int(opts.get("timeout", "900"))
-        require(state.is_absolute() and 1 <= timeout <= 3600, "invalid_config", 2)
-        client = Client(Path(binary).resolve(), root, state.resolve(), timeout=timeout)
+        require(1 <= timeout <= 3600, "invalid_config", 2)
+        client = Client(Path(binary).resolve(), root, state, timeout=timeout)
         client.limits = limits({k.removesuffix("-limit"): int(v) for k, v in opts.items()
                                 if k not in ("bin", "timeout", "sandbox", "harness-root")})
-    if "harness-root" in opts:
-        outer = Path(opts["harness-root"])
-        require(outer.is_absolute(), "invalid_harness_root", 2)
-        require(not enabled or client.config.get("harness_root") == str(outer), "already_configured")
-        client.config["harness_root"] = str(outer)
+    select_harness(client.config, opts, enabled)
     prepare = action == "enable" and not enabled
     runtime = diagnose(client, path, prepare=prepare, sandbox=opts.get("sandbox", False))
     doc = client.readable_cases(100)
     runtime.update(cases_checked=len(doc["data"]["cases"]), cases_total=doc["data"]["total"])
     identity = doc["project_id"]
+    require(identity == project_identity(root), "wrong_project")
     if prepare:
         client.state.mkdir(parents=True, exist_ok=True, mode=0o700)
         check_directory(client.state, "storage_error")
@@ -198,6 +198,8 @@ def setup(action, opts, root, path):
                       timeout=client.timeout, limits=client.limits, root=str(root), home=str(Path.home().resolve()),
                       bins=client.env["PATH"].split(os.pathsep), guard=client.program(),
                       anchor=binding(client.state, identity, create=True))
+        if source() == "explicit":
+            config["codex_home"] = str(policy_home())
         if "harness_root" in client.config:
             config["harness_root"] = client.config["harness_root"]
         if "SOL_TMPDIR" in os.environ:
@@ -207,5 +209,5 @@ def setup(action, opts, root, path):
         publish(path, config)
         enabled = True
     runtime["registration_bound"] = prepare or "anchor" in client.config
-    return {"enabled": enabled, "project_id": identity, "schema_version": 1, "runtime": runtime,
-            "capabilities": client.caps, "timeout": client.timeout, "limits": client.limits}
+    return report(runtime, enabled=enabled, project_id=identity, schema_version=1,
+                  capabilities=client.caps, timeout=client.timeout, limits=client.limits)

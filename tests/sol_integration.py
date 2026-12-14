@@ -1021,6 +1021,59 @@ exit 0
         self.assertEqual(self.call("list")["data"]["total"], 1)
         self.assertEqual(fingerprint(self.repo), self.original)
 
+    def test_existing_registration_resumes_only_the_matching_private_store(self):
+        self.start()
+        self.plan()
+        directory = self.policy.parent / "sol-bridge"
+        marker, = directory.glob("*.json")
+        original = marker.read_bytes()
+        database, = self.state.glob("*/*/case.sqlite3")
+        before = database.read_bytes()
+        other = self.home / "managed"
+        other.mkdir()
+        (other / ".git").mkdir()
+        policy = other / self.policy.relative_to(self.home / ".codex")
+        policy.parent.mkdir(exist_ok=True)
+        shutil.copyfile(self.policy, policy)
+        self.env["CODEX_HOME"] = str(other)
+        del self.env["SOL_STATE_DIR"]
+        self.assertEqual(self.call("list", expect=1)["error"]["code"], "unsafe_home")
+        self.env["SOL_BRIDGE_DIR"] = str(directory)
+        result = self.call("doctor", "--read-only")
+        self.assertTrue(result["enabled"] and result["runtime"]["registration_bound"])
+        self.assertEqual(result["runtime"]["registration_source"], "explicit")
+        self.assertEqual(self.call("list")["data"]["cases"][0]["case_id"], self.cid)
+        self.assertEqual(self.call("resume", self.cid, "--json")["plan_id"], self.pid)
+        self.assertEqual(database.read_bytes(), before)
+        self.assertEqual(marker.read_bytes(), original)
+        self.assertFalse((policy.parent / "sol-bridge").exists())
+        saved = self.state.rename(self.state.with_name("saved"))
+        for args in (["list"], ["doctor", "--read-only"], ["disable"]):
+            self.assertEqual(self.call(*args, expect=1)["error"]["code"], "state_changed")
+        self.assertFalse(self.state.exists())
+        saved.rename(self.state)
+        config = json.loads(original)
+        if "state_id" in config:
+            directory = database.parent.parent
+            moved = directory.rename(self.state / "detached")
+            directory.mkdir(mode=0o700)
+            for args in (["list"], ["doctor", "--read-only"]):
+                self.assertEqual(self.call(*args, expect=1)["error"]["code"], "storage_error")
+            directory.rmdir()
+            moved.rename(directory)
+        # Also check a real pre-binding registration, including a rename with the same device/inode.
+        legacy = {k: config[k] for k in ("version", "binary", "state", "project_id", "timeout")}
+        marker.write_text(json.dumps(legacy))
+        self.assertFalse(self.call("doctor", "--read-only")["runtime"]["registration_bound"])
+        self.assertEqual(self.call("list")["data"]["total"], 1)
+        moved = self.repo.rename(self.repo.with_name("moved"))
+        for args in (["list"], ["doctor", "--read-only"], ["disable"]):
+            self.assertEqual(self.call(*args, cwd=moved, expect=1)["error"]["code"], "wrong_project")
+        moved.rename(self.repo)
+        self.assertEqual(json.loads(marker.read_bytes()), legacy)
+        self.assertEqual(database.read_bytes(), before)
+        self.assertFalse((self.tools / "calls").exists())
+
     def test_locked_case_is_visible_to_doctor(self):
         import sqlite3
         self.start()
@@ -1056,6 +1109,15 @@ exit 0
         args = self.apply_args()
         preview = self.call(*args, expect=3)
         self.assertIn("harness_sha256", preview["approval"]["target"])
+        working = verify.read_bytes()
+        verify.write_text('#!/bin/sh\n# --full\ntest "$#" = 0 || exit 2\ntouch ran\n')
+        refused = self.call(*args, "--approval", "-", body=self.consent(preview), expect=4)
+        self.assertEqual(refused["error"]["code"], "full_check_unconfirmed")
+        self.assertFalse(refused["applied"])
+        self.assertFalse((outer / "ran").exists())
+        self.assertEqual((self.repo / "amount.py").read_text(), SOURCE)
+        self.assertFalse(list((self.policy.parent / "sol-bridge").glob("project-*.json")))
+        verify.write_bytes(working)
         profile.write_text("profile=standard\nproject_rel=dev\n# updated\n")
         self.call(*args, "--approval", "-", body=self.consent(preview), expect=4)
         self.assertEqual((self.repo / "amount.py").read_text(), SOURCE)
@@ -1064,6 +1126,46 @@ exit 0
         self.assertEqual(result["project"]["status"], "passed")
         self.assertFalse((self.repo / ".codex").exists())
         self.assertFalse((self.repo / ".codex-harness-profile").exists())
+
+    def test_legacy_outer_without_full_support_blocks_only_application(self):
+        outer = self.repo.parent / "outer"
+        outer.mkdir()
+        self.repo = self.repo.rename(outer / "dev")
+        (self.repo / ".codex").rename(outer / ".codex")
+        self.git("init", "-q", "-b", "codex/demo")
+        (outer / ".codex-harness-profile").write_text("profile=legacy\nproject_rel=dev\n")
+        verify = outer / "verify.sh"
+        verify.write_text('#!/bin/sh\ntouch ran\ntest "$#" = 0 || exit 2\ncd dev && python3 -B check.py zero\n')
+        verify.chmod(0o700)
+        options = ["--harness-root", str(outer)]
+        for flags in (["--bin", SOL], ["--read-only"]):
+            report = self.call("doctor", *flags, *options)
+            self.assertEqual(report["runtime"]["full_check"], "unconfirmed")
+            self.assertIn("--full", report["next"])
+            self.assertFalse((outer / "ran").exists())
+        self.start(*options)
+        self.assertEqual(self.call("list")["data"]["total"], 1)
+        self.plan()
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.effect("review", "--run", self.rid)
+        args = self.apply_args()
+        calls = (self.tools / "calls").read_bytes()
+        before = fingerprint(self.repo)
+        refused = self.call(*args, expect=4)
+        self.assertEqual(refused["error"]["code"], "full_check_unconfirmed")
+        self.assertFalse(refused["applied"])
+        self.assertNotIn("approval", refused)
+        self.assertFalse((outer / "ran").exists())
+        self.assertEqual(fingerprint(self.repo), before)
+        self.assertFalse(list((self.policy.parent / "sol-bridge").glob("project-*.json")))
+        verify.write_text('#!/bin/sh\nset -eu\n[ "$1" = "--full" ] || exit 2\ncd dev\npython3 -B check.py zero\n')
+        self.assertEqual(self.call("doctor", "--read-only")["runtime"]["full_check"], "outer")
+        preview = self.call(*args, expect=3)
+        self.assertEqual(preview["approval"]["target"]["command"], ["verify.sh", "--full"])
+        result = self.call(*args, "--approval", "-", body=self.consent(preview))
+        self.assertEqual(result["project"]["status"], "passed")
+        self.assertEqual((self.tools / "calls").read_bytes(), calls)
+        self.assertFalse((self.repo / ".codex").exists())
 
     def test_serial_across_two_codex_homes(self):
         self.call("enable", "--bin", SOL)

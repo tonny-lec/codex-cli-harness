@@ -3,10 +3,12 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import stat
 import tempfile
 
-from protocol import Stop, count, digest, execute, ident, is_hash, regular, require, sha, strings
+from protocol import Stop, count, digest, execute, ident, is_hash, regular, require, search_path, sha, strings
 
 VERIFY = ".codex/verify.sh"
 EMPTY_CHECKS = {
@@ -85,14 +87,71 @@ def git(client, cwd, *args, patch=b""):
     return out
 
 
-def verification(client):
-    """Only a user-selected outer harness may supply the full check. Never search ancestors."""
-    base, name, marker = client.root, VERIFY, None
-    if "harness_root" in client.config:
-        base = Path(client.config["harness_root"])
+# Only accept explicit, leading --full dispatch. Never source a verifier or probe it with --help.
+# The scaffold prefix includes usage(), unconfigured() and the argument count check.
+SCAFFOLD_PREFIX = "aee23b7a28c422674ee47df0960fc3e78a6c8bff5f44a7591a609ad2baf728b9"
+FULL_HINT = "外側の検証スクリプトの --full 分岐と起動用シェルの PATH を確認し、doctor と適用の下見をやり直してください"
+
+
+def outer_dispatch(raw):
+    """Recognize a small shell contract, not arbitrary shell code or the quality of the checks."""
+    if b"\r" in raw or b"\0" in raw:
+        return False
+    head, _, body = raw.partition(b"\n")
+    if head not in (b"#!/bin/sh", b"#!/bin/bash", b"#!/usr/bin/env sh", b"#!/usr/bin/env bash"):
+        return False
+    prefix, _, _ = raw.partition(b'case "$1" in')
+    if sha(prefix) == SCAFFOLD_PREFIX:
+        body = raw[len(prefix):]
+    lines = [line.strip() for line in body[:8192].split(b"\n")
+             if line.strip() and not line.lstrip().startswith(b"#")]
+    errexit = lines and lines[0] in (b"set -e", b"set -eu", b"set -euo pipefail")
+    if errexit:
+        lines.pop(0)
+    if not lines:
+        return False
+    first = lines.pop(0)
+    if first in (b'case "$1" in', b'case "${1:-}" in', b'case "${1:---fast}" in'):
+        if lines and lines[0].startswith(b"--fast)") and lines[0].endswith(b";;"):
+            lines.pop(0)
+        if b"esac" not in lines or not lines[0].startswith(b"--full)"):
+            return False
+        command = lines.pop(0)[7:].strip()
+    else:
+        test = rb'"\$1" = (?:--full|"--full"|\'--full\')'
+        guard = rb'(?:test ' + test + rb'|\[ ' + test + rb' \])'
+        match = re.fullmatch(guard + rb'(?: && (.+)| \|\| exit [1-9][0-9]?)?', first)
+        if not match or (not errexit and not match[1] and b" || exit " not in first):
+            return False
+        command = match[1]
+    command = command or (lines[0] if lines else b"")
+    return bool(command and not command.startswith((b"#", b";"))
+                and command.split()[0].rstrip(b";") not in
+                (b"exit", b"return", b"false", b"true", b":", b"usage", b"unconfigured", b"esac"))
+
+
+def outer_available(raw, root, config, client):
+    if not outer_dispatch(raw):
+        return False
+    interpreter, *args = raw.partition(b"\n")[0][2:].decode("ascii").split()
+    if not os.access(interpreter, os.X_OK):
+        return False
+    if not args:
+        return True
+    # /usr/bin/env resolves the shell using the saved, filtered PATH at application time.
+    bins = client.env["PATH"] if client is not None else search_path(root, config.get("bins"))
+    shell = shutil.which(args[0], path=bins)
+    return bool(shell and not Path(shell).resolve().is_relative_to(root))
+
+
+def inspect_verification(root, config, *, client=None):
+    """No ancestor search. With no client, inspect files only and leave the Git root unverified."""
+    base, name, marker = root, VERIFY, None
+    if "harness_root" in config:
+        base = Path(config["harness_root"])
         code = "invalid_harness_root"
         require(base.is_absolute() and base.is_dir() and base.resolve() == base
-                and not base.is_relative_to(client.root), code, 4)
+                and not base.is_relative_to(root), code, 4)
         definition = base / ".codex-harness-profile"
         require(definition.is_file() and not definition.is_symlink(), code, 4)
         marker = regular(definition, 4096, code)
@@ -116,19 +175,31 @@ def verification(client):
                 mapped = mapped.parent
             else:
                 mapped /= part
-        require(mapped == client.root and (mapped / ".git").exists(), code, 4)
-        top = git(client, mapped, "rev-parse", "--show-toplevel")
-        require(top.removesuffix(b"\n") == os.fsencode(mapped), code, 4)
+        require(mapped == root and (mapped / ".git").exists(), code, 4)
+        if client is not None:
+            top = git(client, mapped, "rev-parse", "--show-toplevel")
+            require(top.removesuffix(b"\n") == os.fsencode(mapped), code, 4)
         name = "verify.sh" if profile == "legacy" else VERIFY
     script = base / name
     require(script.is_file() and os.access(script, os.X_OK) and script.resolve() == script,
             "full_check_required", 4)
-    body = sha(regular(script, 1048576))
+    raw = regular(script, 1048576)
+    body = sha(raw)
     require(body not in EMPTY_CHECKS, "full_check_required", 4)
     binding = dict(command=[name, "--full"], script_sha256=body)
     if marker is not None:
         meta = base.stat()
         binding["harness_sha256"] = digest([str(base), meta.st_dev, meta.st_ino, sha(marker)])
+        mode = "outer" if outer_available(raw, root, config, client) else "unconfirmed"
+    else:
+        mode = "project"
+    return base, script, binding, mode
+
+
+def verification(client):
+    base, script, binding, mode = inspect_verification(client.root, client.config, client=client)
+    if mode == "unconfirmed":
+        raise Stop("full_check_unconfirmed", 4, applied=False, next=FULL_HINT)
     return base, script, binding
 
 
