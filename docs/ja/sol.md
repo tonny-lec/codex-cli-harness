@@ -330,6 +330,7 @@ python3 -I "$bridge" study "$C" --revision "$N" --request-id plan-1 \
 |---|---|
 | `sol_unavailable`、`incompatible_sol` | 実行可能な絶対パス、`sol case capabilities --json` の v1・対応操作、モデルを確認 |
 | `not_enabled`、`wrong_project` | 作業場所と `CODEX_HOME` を照合。ワークツリーや別のコピーは別対象 |
+| `unsafe_config` | 旧版も登録時に `umask 077` を設定します。コピーなどで権限が変わったときは、所有者と内容が正しく、リンクでないことを確認します。本人が管理する場合だけ、該当の `sol-bridge` ディレクトリを `0700`、対象の登録ファイルを `0600` に個別に戻し、`doctor` と `list` で再確認します。 |
 | `policy_blocked`、2 | 対象、機密判定、検査コマンド、ポリシーの配置、同じ版の実行ファイルを確認 |
 | `recursive_call` | 子では再委譲しない。元の親で状態を確認 |
 | 3 | `approval_required` は下見、`confirmation_required` は人の記録の確認が必要 |

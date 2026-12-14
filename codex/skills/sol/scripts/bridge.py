@@ -416,8 +416,10 @@ def main():
         result, code = Stop("interrupted", 130).output, 130
     except (OSError, KeyError, ValueError, TypeError, IndexError, AttributeError, RuntimeError):
         result, code = Stop("environment_or_protocol").output, 1
+    hint = None
     if code and "next" not in result:
         hint = {
+            "unsafe_config": "登録先と登録ファイルの所有者、リンクの有無、本人だけが使える権限を確認してください",
             "storage_error": "案件保存先の接続、権限と使用中の案件を確認してから再照会してください",
             "state_changed": "登録した保存先の接続と SOL_STATE_DIR を確認してください。移行時は履歴を確認してから再登録します",
             "home_changed": "登録時の HOME と CODEX_HOME を確認してください",
@@ -436,7 +438,8 @@ def main():
         if hint:
             result["next"] = hint
     if code and sys.argv[1:2] in (["dashboard"], ["resume"]):
-        result = dict(status="unknown", error=result["error"], next="照会に失敗しました。対象と終了理由を確認してください",
+        # Only forward local guidance, never arbitrary text from a child response.
+        result = dict(status="unknown", error=result["error"], next=hint or "照会に失敗しました。対象と終了理由を確認してください",
                       **({"diagnostic": result["diagnostic"]} if "diagnostic" in result else {}))
     print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
     return code

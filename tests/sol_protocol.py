@@ -263,6 +263,38 @@ runpy.run_path(sys.argv[0], run_name="__main__")"""
         self.cli("track", "example", exit=2)
         self.assertEqual(list(self.repo.iterdir()), [])
 
+    def test_private_legacy_registration_survives_upgrade_without_rewriting_permissions(self):
+        # v1 main() sets umask 077 before setup() creates this file with open("x").
+        info = self.repo.stat()
+        folder = self.config / "sol-bridge"
+        folder.mkdir(mode=0o700)
+        path = folder / f"{info.st_dev}-{info.st_ino}.json"
+        previous = os.umask(0o077)
+        try:
+            with path.open("x", encoding="utf-8") as stream:
+                json.dump(dict(version=1, binary=str(self.sol), state=str(self.root / "state"),
+                               project_id="a" * 64, timeout=900), stream)
+        finally:
+            os.umask(previous)
+        original = path.read_bytes()
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.cli("list")["data"]["total"], 0)
+        self.assertFalse(self.cli("doctor")["runtime"]["registration_bound"])
+        self.assertEqual(path.read_bytes(), original)
+        # A copy made with broader permissions needs an owner check, even for reads.
+        path.chmod(0o644)
+        before = (self.root / "log").read_bytes()
+        result = self.cli("list", exit=1)
+        self.assertEqual(result["error"]["code"], "unsafe_config")
+        self.assertIn("所有者", result["next"])
+        self.assertEqual(self.board(exit=1)["next"], result["next"])
+        self.assertEqual(self.cli("resume", "search", "--json", exit=1)["next"], result["next"])
+        self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+        self.assertEqual((self.root / "log").read_bytes(), before)
+        path.chmod(0o600)
+        self.assertEqual(self.cli("list")["data"]["total"], 0)
+        self.assertEqual(path.read_bytes(), original)
+
     def test_storage_failure_and_pinned_registration(self):
         state = self.root / "state"
         state.write_text("preserve")
