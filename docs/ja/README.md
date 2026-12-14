@@ -27,7 +27,7 @@
 | 01 | [依頼から完了まで](overview.md) | [誰が何を判断するか](overview.md#layers) |
 | 02 | [配置と起動設定](configuration.md) | [設定ファイルの位置](configuration.md#where) · [5 種類のプロファイル](configuration.md#profile) |
 | 03 | [常設指示と 4 つの担当役](instructions.md) | [承認が必要な操作](instructions.md#authority) · [担当役の権限](instructions.md#roles) |
-| 04 | [12 のスキルと依頼文](skills.md) | [不具合調査](skills.md#s-root-cause-debug) · [変更の影響](skills.md#s-blast-radius) · [レビュー](skills.md#s-adversarial-review) |
+| 04 | [13 のスキルと依頼文](skills.md) | [不具合調査](skills.md#s-root-cause-debug) · [変更の影響](skills.md#s-blast-radius) · [レビュー](skills.md#s-adversarial-review) |
 | 05 | [7 つのフックとコマンド規則](hooks.md) | [呼び出しの順番](hooks.md#seven) · [保護パス](hooks.md#protect) · [承認通知](hooks.md#notify) |
 | 06 | [プロジェクトの検証設定](project.md) | [通常配置と入れ子](project.md#layout) · [どこを検査するか](project.md#marker) · [終了値](project.md#contract) |
 | 07 | [Stop の判定と理由コード](stop.md) | [実行前](stop.md#reason1) · [実施の可否](stop.md#reason2) · [実行後](stop.md#reason3) |

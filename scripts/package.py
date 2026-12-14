@@ -82,7 +82,7 @@ def plugin(dest, binaries):
         if stage != "0" or mode not in {"100644", "100755"}:
             raise ValueError("Non-regular or unmerged package source")
         copy(ROOT/name, dest/name, mode == "100755")
-    if len(list((dest/"codex/skills").glob("*/SKILL.md"))) != 12:
+    if len(list((dest/"codex/skills").glob("*/SKILL.md"))) != 13:
         raise ValueError("Missing skill")
     if not (dest/"templates/project-codex/.codex/verify.sh").is_file():
         raise ValueError("Missing project template")

@@ -410,4 +410,4 @@
 
 ---
 
-[← 12 のスキルと依頼文](skills.md) · [目次](README.md) · [プロジェクトの検証設定 →](project.md)
+[← 13 のスキルと依頼文](skills.md) · [目次](README.md) · [プロジェクトの検証設定 →](project.md)

@@ -61,7 +61,8 @@ def inspect_codex(env, cwd):
                 assert len(entries) == 7 and {e["eventName"] for e in entries} == events, entries
                 assert all(e["trustStatus"] == "untrusted" for e in entries)
             else:
-                assert len(entries) == 12 and "harness:project-init" in [e["name"] for e in entries]
+                names = {e["name"] for e in entries}
+                assert len(entries) == 13 and {"harness:project-init", "harness:take-the-helm"} <= names
             print("discovered", len(entries), name)
     finally:
         proc.stdin.close()

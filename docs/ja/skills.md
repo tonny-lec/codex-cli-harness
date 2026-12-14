@@ -2,9 +2,9 @@
 
 <a name="chapter"></a>
 
-# 04　12 のスキルと依頼文
+# 04　13 のスキルと依頼文
 
-`$` から始まる依頼文は Codex の入力欄に送ります。**プラグインの場合は引用欄の例をそのまま使えます。** たとえば `$harness:project-init` で検査の設定を依頼できます。従来の一括導入では、各見出しにある `$project-init` のように `harness:` を外します。
+`$` から始まる依頼文は Codex の入力欄に送ります。**公開版 v0.2.0 は従来の 12 件、ソース版は take-the-helm を含む 13 件です。** たとえば `$harness:project-init` で検査の設定を依頼できます。従来の一括導入では、各見出しにある `$project-init` のように `harness:` を外します。
 
 <a name="skill-choice"></a>
 
@@ -14,6 +14,7 @@
 
 | 入力する名前 | 呼び方 | 仕事 |
 | --- | --- | --- |
+| [`$take-the-helm`](../../codex/skills/take-the-helm/SKILL.md) | 明示 | 目的と実装を照らし、承認した作り込みだけを削る |
 | [`$grill-spec`](#s-grill-spec) | 候補 | 要件のあいまいさを解く |
 | [`$plan-change`](#s-plan-change) | 候補 | 変更の計画を立てる |
 | [`$root-cause-debug`](#s-root-cause-debug) | 候補 | 不具合の原因を切り分ける |

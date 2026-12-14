@@ -54,7 +54,7 @@
 | [対話と退避](../../tests/plugin_install.py#L154) | 日本語の回答、相対パス指定、再実行、退避ファイルの権限、導入後に利用者が追記した設定を確認する。 |
 | [既存の配布元](../../tests/plugin_install.py#L167) | 自分で先に登録していた配布元は解除後も残る。 |
 | [通常の 2 コマンド](../../tests/plugin_install.py#L173) | 日本語と空白のあるパスで登録する。既存の指示、認証の代用ファイル、ルールに変更がない。 |
-| [Codex の認識](../../tests/plugin_install.py#L30) | ローカルの app-server に問い合わせる。7 イベントは未信頼、スキルは `harness:project-init` を含む 12 件。モデルへの依頼は送らない。 |
+| [Codex の認識](../../tests/plugin_install.py#L30) | ローカルの app-server に問い合わせる。7 イベントは未信頼、スキルは `harness:project-init` と `harness:take-the-helm` を含むソース版の 13 件。モデルへの依頼は送らない。 |
 | [更新](../../tests/plugin_install.py#L187) | 配布元の更新と同じ版の再登録後にも実行ファイルが存在し、登録を確認できる。 |
 | [フックと記録](../../tests/plugin_install.py#L192) | フック定義のコマンドに架空の入力を渡す。許可と拒否が 1 件ずつで、専用の設定と記録が使われる。 |
 | [初回の設定保存](../../tests/plugin_install.py#L209) | ポリシーの権限、手作業で加えた変更の保持、ファイルの代わりに同名のフォルダーがある場合の停止を確認する。 |

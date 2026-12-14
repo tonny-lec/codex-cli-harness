@@ -91,4 +91,4 @@
 
 ---
 
-[← 配置と起動設定](configuration.md) · [目次](README.md) · [12 のスキルと依頼文 →](skills.md)
+[← 配置と起動設定](configuration.md) · [目次](README.md) · [13 のスキルと依頼文 →](skills.md)
