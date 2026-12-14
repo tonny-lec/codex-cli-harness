@@ -22,15 +22,15 @@
 | 項目 | どう読むか |
 | --- | --- |
 | [配布元](../../Cargo.toml) | このリポジトリのクローン。`codex/` に共通の指示・規則・設定、`crates/codex-harness/` に Rust の処理、`templates/` に配布用のひな型がある。 |
-| 利用者の設定 [L101](../../scripts/install.sh#L101) | 既定の `~/.codex/`。共通の `AGENTS.md`、`hooks.json`、`harness-policy.toml`、`rules/`、`agents/` は導入後にクローンを指すリンクになる。 |
-| 利用者の追加設定 [L179](../../scripts/install.sh#L179) | 5 つの `*.config.toml` と 13 のスキルも配布元を参照。`skills/` 自体は実ディレクトリで、別のスキルを置ける。 |
-| 独立した設定 [L169](../../scripts/install.sh#L169) | `~/.codex/config.toml` は通常ファイル。基準の `config.base.toml` を直接参照するリンクではない。端末固有の情報はこのガイドの対象外。 |
-| 実行ファイル [L9](../../scripts/install.sh#L9) | `~/.local/bin/codex-harness`。フックはここを起動する。Rust のソースを変更しても、すでに配置した実行ファイルは勝手に更新されない。 |
+| 利用者の設定 [L129](../../scripts/install.sh#L129) | 既定の `~/.codex/`。共通の `AGENTS.md`、`harness-policy.toml`、`rules/`、`agents/` は導入後にクローンを指すリンクになる。`hooks.json` も既定ではリンク。`BIN_DIR` を変更した場合は実行先を反映した通常ファイルを配置する。 |
+| 利用者の追加設定 [L218](../../scripts/install.sh#L218) | 5 つの `*.config.toml` と 13 のスキルも配布元を参照。`skills/` 自体は実ディレクトリで、別のスキルを置ける。 |
+| 独立した設定 [L214](../../scripts/install.sh#L214) | `~/.codex/config.toml` は通常ファイル。基準の `config.base.toml` を直接参照するリンクではない。端末固有の情報はこのガイドの対象外。 |
+| 実行ファイル [L10](../../scripts/install.sh#L10) | 既定は `~/.local/bin/codex-harness`。フックは導入先の実行ファイルを起動する。Rust のソースを変更しても、すでに配置した実行ファイルは勝手に更新されない。 |
 | [案件のルート](../../templates/project-codex/AGENTS.md) | その案件の `AGENTS.md` と検査の入口を置く場所。入れ子構成では外側がここに当たる。 |
 
-ハーネスが設定を探す順番は、引数 `--codex-home DIR`、空でない環境変数 `CODEX_HOME`、ホーム下の `.codex`。ホームが取れなければ現在地の `.codex` を使います。
+ハーネスが設定を探す順番は、引数 `--codex-home DIR`、空でない環境変数 `CODEX_HOME`、ホーム下の `.codex`。明示した `--codex-home` の相対パスは起動時に解決します。環境変数には絶対パスを指定してください。設定先を絶対パスで確定できない場合は、設定を使う操作を[開始前に停止](../../crates/codex-harness/src/main.rs#L18)します。
 
-**原文**　[`install.sh`](../../scripts/install.sh) · [`lib.rs L15`](../../crates/codex-harness/src/lib.rs#L15)
+**原文**　[`install.sh`](../../scripts/install.sh) · [`lib.rs L65`](../../crates/codex-harness/src/lib.rs#L65)
 
 <a name="baseconfig"></a>
 
@@ -70,7 +70,7 @@
 
 `-p` は `--profile` の短縮形。`fast` は CLI の推論設定で、`verify.sh --fast` は実行する検査の範囲です。名前が似ていても連動しません。
 
-**原文**　[`config.base.toml L5`](../../codex/config.base.toml#L5) · [`install.sh L179`](../../scripts/install.sh#L179)
+**原文**　[`config.base.toml L5`](../../codex/config.base.toml#L5) · [`install.sh L218`](../../scripts/install.sh#L218)
 
 **関連**　[検証スクリプトが返す値](project.md#contract)
 

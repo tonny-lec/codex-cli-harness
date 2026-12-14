@@ -194,7 +194,7 @@
 | 01　規則 [L20](../../crates/codex-harness/src/hooks/pre_tool.rs#L20) | 読めない場合は `POLICY_LOAD_FAILED` で終了 2。まず設定を診断する。 |
 | 02　パス [L43](../../crates/codex-harness/src/hooks/pre_tool.rs#L43) | 直接渡された読み書き先やパッチの候補を照合。`PROTECTED_PATH` なら、実データを含まないひな型などで目的を果たせるか検討。 |
 | 03　取得と実行 [L179](../../crates/codex-harness/src/hooks/pre_tool.rs#L179) | `DANGEROUS_PIPE_TO_SHELL` は外部から取った内容をそのまま処理系へ渡す形。`DANGEROUS_PROCESS_SUBSTITUTION` は取得内容をプロセス置換で実行する形。出所と内容を確認する。 |
-| 04　引数 [L448](../../crates/codex-harness/src/hooks/pre_tool.rs#L448) | 引用符、区切り、入れ子のコマンドを考慮して分解。リダイレクト、代入の右辺、短いスクリプト中のパス候補にも保護規則を当てる。 |
+| 04　引数 [L464](../../crates/codex-harness/src/hooks/pre_tool.rs#L464) | 引用符、区切り、入れ子のコマンドを考慮して分解。リダイレクト、代入の右辺、短いスクリプト中のパス候補にも保護規則を当てる。 |
 | 05　実行内容 [L239](../../crates/codex-harness/src/hooks/pre_tool.rs#L239) | `DANGEROUS_EVAL` は文字列を命令として評価する処理。`DANGEROUS_RM_RF` は再帰と強制を兼ねた削除。対象を特定できる安全な作業に切り分ける。 |
 | 06　Git [L267](../../crates/codex-harness/src/hooks/pre_tool.rs#L267) | 一括追加、フックを飛ばす操作、保護ブランチへのコミットを調べる。該当なしならこのフックでは `allow`。 |
 
@@ -400,7 +400,7 @@
 | パターン [L130](../../crates/codex-harness/src/policy.rs#L130) | 保護パスの先頭の `!` を外し、空や不正な指定を拒む。秘密の正規表現も一つずつ構文を確認する。 |
 | 依頼・実行の前 | `UserPromptSubmit` と `PreToolUse` は `block`。点検に必要な設定がない状態で先へ進ませない。 |
 | 実行の後・Stop | `PostToolUse` は後処理を省いて `warn`。Stop は `warn` と検査結果 `unknown` で終了する。 |
-| 開始・終了・承認通知 [L720](../../crates/codex-harness/src/hooks/mod.rs#L720) | 記録用に組み込みの伏せ字設定を使って各処理を続ける。代替設定を使って本来の検査を完走したという意味にはならない。 |
+| 開始・終了・承認通知 [L750](../../crates/codex-harness/src/hooks/mod.rs#L750) | 記録用に組み込みの伏せ字設定を使って各処理を続ける。代替設定を使って本来の検査を完走したという意味にはならない。 |
 
 `codex-harness doctor` で環境と配置を、`codex-harness validate` で設定内容を確認します。設定の読込検査だけで、すべての値が意図どおりかまでは確定できません。
 

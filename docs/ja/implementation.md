@@ -55,15 +55,16 @@
 
 | 定義 | 確認できること |
 | --- | --- |
-| [`sol_worker`](../../crates/codex-harness/src/hooks/session.rs#L11)・[`sol_enabled`](../../crates/codex-harness/src/hooks/session.rs#L11)・[`role`](../../crates/codex-harness/src/hooks/session.rs#L58) | 起動した場所、子の目印、登録の有無から案内と記録の種類を決める。 |
-| [`sol_guard`](../../crates/codex-harness/src/hooks/pre_tool.rs#L141)・[`Client.guard`](../../codex/skills/sol/scripts/protocol.py#L343) | ファイル名、入力と検査コマンドを既存ポリシーに照らす。 |
-| [`dispatch`](../../codex/skills/sol/scripts/bridge.py#L380)・[`setup`](../../codex/skills/sol/scripts/bridge.py#L325)・[`effect`](../../codex/skills/sol/scripts/bridge.py#L178) | 操作を選び、設定、承認対象、入力と応答を照合する。 |
-| [`Client.call`](../../codex/skills/sol/scripts/protocol.py#L377)・[`admit`](../../codex/skills/sol/scripts/budget.py#L61)・[`lease`](../../codex/skills/sol/scripts/budget.py#L101) | 公開 JSON と終了値、試行枠、同時に実行してよい範囲を確認する。 |
-| [`execute`](../../codex/skills/sol/scripts/protocol.py#L133)・[`Monitor` と `prepare_recovery`](../../codex/skills/sol/scripts/monitor.py) | 進展と親の観測を照合し、同じプロセスの待機期限、反復による停止、復旧の承認対象を扱う。[使い方と制限](sol.md#monitor) |
-| [`screen_review`](../../codex/skills/sol/scripts/acceptance.py#L173)・[`apply`](../../codex/skills/sol/scripts/acceptance.py#L232) | レビューに渡すパッチを点検する。適用時は対象と証拠を照合し、原本の結果を別途記録する。 |
+| [`sol_worker`](../../crates/codex-harness/src/hooks/session.rs#L11)・[`sol_enabled`](../../crates/codex-harness/src/hooks/session.rs#L23)・[`role`](../../crates/codex-harness/src/hooks/session.rs#L62) | 起動した場所、子の目印、登録の有無から案内と記録の種類を決める。 |
+| [`sol_guard`](../../crates/codex-harness/src/hooks/pre_tool.rs#L141)・[`Client.guard`](../../codex/skills/sol/scripts/protocol.py#L415) | ファイル名、入力と検査コマンドを既存ポリシーに照らす。 |
+| [`dispatch`](../../codex/skills/sol/scripts/bridge.py#L329)・[`setup`](../../codex/skills/sol/scripts/startup.py#L151)・[`effect`](../../codex/skills/sol/scripts/bridge.py#L179) | 操作を選び、設定、承認対象、入力と応答を照合する。 |
+| [`diagnose`](../../codex/skills/sol/scripts/startup.py#L87)・[`environment`](../../codex/skills/sol/scripts/protocol.py#L164)・[`verification`](../../codex/skills/sol/scripts/acceptance.py#L88) | 保存と排他、起動元の環境、外側の検証先と開発対象の対応を調べる。 |
+| [`Client.call`](../../codex/skills/sol/scripts/protocol.py#L458)・[`admit`](../../codex/skills/sol/scripts/budget.py#L61)・[`lease`](../../codex/skills/sol/scripts/budget.py#L101) | 公開 JSON と終了値、試行枠、同時に実行してよい範囲を確認する。 |
+| [`execute`](../../codex/skills/sol/scripts/protocol.py#L195)・[`Monitor` と `prepare_recovery`](../../codex/skills/sol/scripts/monitor.py) | 進展と親の観測を照合し、同じプロセスの待機期限、反復による停止、復旧の承認対象を扱う。[使い方と制限](sol.md#monitor) |
+| [`screen_review`](../../codex/skills/sol/scripts/acceptance.py#L223)・[`apply`](../../codex/skills/sol/scripts/acceptance.py#L282) | レビューに渡すパッチを点検する。適用時は対象と証拠を照合し、原本の結果を別途記録する。 |
 | [`dashboard`](../../codex/skills/sol/scripts/dashboard.py#L214)・[`details`](../../codex/skills/sol/scripts/dashboard.py#L85)・[`reflect`](../../codex/skills/sol/scripts/reflection.py#L186) | 進捗、再開時の判断材料、期間内の集計を読み取る。 |
 | [`track`](../../codex/skills/sol/scripts/progress.py#L503)・[`observe`](../../codex/skills/sol/scripts/progress.py#L422)・[`view_work`](../../codex/skills/sol/scripts/progress.py#L561) | 変更した工程だけを登録し、案件ごとの公開情報と適用時の根拠から状態を導く。再開・差分表示では工程表を書き換えない。 |
-| [`recording_disabled`](../../crates/codex-harness/src/telemetry.rs#L82)・[`append_for_role`](../../crates/codex-harness/src/telemetry.rs#L82)・[`report`](../../crates/codex-harness/src/telemetry.rs#L92) | 記録の停止、役割別保存、集計の分母と欠測を扱う。 |
+| [`recording_disabled`](../../crates/codex-harness/src/telemetry.rs#L82)・[`append_for_role`](../../crates/codex-harness/src/telemetry.rs#L92)・[`report`](../../crates/codex-harness/src/telemetry.rs#L243) | 記録の停止、役割別保存、集計の分母と欠測を扱う。 |
 | [`plugin`](../../scripts/package.py#L48) | 配布に含めるファイルと明示指定した開発用ファイルを選ぶ。 |
 
 <a name="fn-install"></a>
@@ -79,17 +80,17 @@
 | `optional_config` [L23](../../crates/codex-harness/src/onboarding/mod.rs#L23) | 設定ファイルの種類と大きさを確認し、元の内容を読み取る。 |
 | `registration` [L34](../../crates/codex-harness/src/onboarding/mod.rs#L34) | 配布元・有効状態と、同じ配布元を使う他の登録を区別する。 |
 | `legacy_present` [L70](../../crates/codex-harness/src/onboarding/mod.rs#L70) | 従来のフックを重ねて動かさないように、既存の 2 ファイルを調べる。 |
-| `private_dir` [L84](../../crates/codex-harness/src/onboarding/mod.rs#L84) | 退避先を用意し、ほかの利用者からアクセスできる場合は停止する。 |
-| `save_new` [L106](../../crates/codex-harness/src/onboarding/mod.rs#L106) | 退避ファイルや登録記録を新規に作り、書き込みを同期する。 |
-| `backup` [L118](../../crates/codex-harness/src/onboarding/mod.rs#L118) | 現在の設定があれば日時とプロセス ID を使った名前で退避する。 |
-| `confirm` [L134](../../crates/codex-harness/src/onboarding/mod.rs#L134) | 確認入力を読む。空の返事なら中止する。 |
-| `next_steps` [L145](../../crates/codex-harness/src/onboarding/mod.rs#L145) | 新しいセッションでのフック確認と、検証設定用のスキル名を案内する。 |
-| `rollback` [L150](../../crates/codex-harness/src/onboarding/mod.rs#L150) | 失敗した導入で新規に登録した内容の解除を試みる。 |
-| `install` [L161](../../crates/codex-harness/src/onboarding/mod.rs#L161) | 配布元、取得対象、有効状態を順に確認し、自分で配布元を追加した場合は記録する。 |
-| `change` [L195](../../crates/codex-harness/src/onboarding/mod.rs#L195) | 導入と解除に共通の確認、重複の検査、退避、登録の変更をまとめる。 |
-| `report` [L271](../../crates/codex-harness/src/onboarding/mod.rs#L271) | 結果を終了値に変換し、失敗したら説明を標準エラーに出す。 |
-| `manage` [L281](../../crates/codex-harness/src/onboarding/mod.rs#L281) | 設定先を絶対パスにして導入または解除を開始する。 |
-| `status` [L289](../../crates/codex-harness/src/onboarding/mod.rs#L289) | 登録の有効性と現在の場所にある検証設定の手がかりを表示する。 |
+| `private_dir` [L87](../../crates/codex-harness/src/onboarding/mod.rs#L87) | 退避先を用意し、ほかの利用者からアクセスできる場合は停止する。 |
+| `save_new` [L109](../../crates/codex-harness/src/onboarding/mod.rs#L109) | 退避ファイルや登録記録を新規に作り、書き込みを同期する。 |
+| `backup` [L121](../../crates/codex-harness/src/onboarding/mod.rs#L121) | 現在の設定があれば日時とプロセス ID を使った名前で退避する。 |
+| `confirm` [L137](../../crates/codex-harness/src/onboarding/mod.rs#L137) | 確認入力を読む。空の返事なら中止する。 |
+| `next_steps` [L148](../../crates/codex-harness/src/onboarding/mod.rs#L148) | 新しいセッションでのフック確認と、検証設定用のスキル名を案内する。 |
+| `rollback` [L153](../../crates/codex-harness/src/onboarding/mod.rs#L153) | 失敗した導入で新規に登録した内容の解除を試みる。 |
+| `install` [L164](../../crates/codex-harness/src/onboarding/mod.rs#L164) | 配布元、取得対象、有効状態を順に確認し、自分で配布元を追加した場合は記録する。 |
+| `change` [L198](../../crates/codex-harness/src/onboarding/mod.rs#L198) | 導入と解除に共通の確認、重複の検査、退避、登録の変更をまとめる。 |
+| `report` [L274](../../crates/codex-harness/src/onboarding/mod.rs#L274) | 結果を終了値に変換し、失敗したら説明を標準エラーに出す。 |
+| `manage` [L284](../../crates/codex-harness/src/onboarding/mod.rs#L284) | 設定先を絶対パスにして導入または解除を開始する。 |
+| `status` [L292](../../crates/codex-harness/src/onboarding/mod.rs#L292) | 登録の有効性と現在の場所にある検証設定の手がかりを表示する。 |
 
 ### Codex CLI への問い合わせ
 

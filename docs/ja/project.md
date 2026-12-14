@@ -31,7 +31,7 @@
 
 **例**　外側だけを編集し、指定した内側に差分がなければ、標準の Stop は `CLEAN_TREE` を返します。外側の修正を確かめる検査は自分で実行します。
 
-**原文**　[`project-init/SKILL.md`](../../codex/skills/project-init/SKILL.md) · [`target.rs L125`](../../crates/codex-harness/src/hooks/target.rs#L125) · [`scaffold.sh L111`](../../codex/skills/project-init/scripts/scaffold.sh#L111)
+**原文**　[`project-init/SKILL.md`](../../codex/skills/project-init/SKILL.md) · [`target.rs L127`](../../crates/codex-harness/src/hooks/target.rs#L127) · [`scaffold.sh L111`](../../codex/skills/project-init/scripts/scaffold.sh#L111)
 
 **関連**　[目印の 2 行を読む](#marker) · [どのリポジトリを調べるか](stop.md#target-order)
 
@@ -91,15 +91,15 @@ project_rel=dev
 
 | 項目 | どう読むか |
 | --- | --- |
-| `profile` [L87](../../crates/codex-harness/src/hooks/target.rs#L87) | `standard` なら `.codex/verify.sh`、`legacy` なら `verify.sh`。読み取り側では省略時に標準を選ぶ。 |
-| `project_rel` [L92](../../crates/codex-harness/src/hooks/target.rs#L92) | 外側を起点とする相対パス。必須。`dev`、`team/app`、`../dev` が例。`.` は同じ場所を表す。引用符で囲む形式ではない。 |
-| 行の形式 [L72](../../crates/codex-harness/src/hooks/target.rs#L72) | 最初の `=` で分け、前後の空白を取る。空行と先頭が `#` の行を無視。未知のキー、重複、空の場所、絶対パスは不正。 |
-| ファイルの条件 [L37](../../crates/codex-harness/src/hooks/target.rs#L37) | 通常ファイルで 4,096 バイト以下。Git ルートと異なる現在地に目印がある場合も対象の指定エラーになる。 |
-| 場所の条件 [L98](../../crates/codex-harness/src/hooks/target.rs#L98) | 冒頭の親方向への移動は可能。子へ下りてから戻る指定、親自体の指定、実体と異なる経路、Git の最上位と違う先は採用しない。 |
+| `profile` [L89](../../crates/codex-harness/src/hooks/target.rs#L89) | `standard` なら `.codex/verify.sh`、`legacy` なら `verify.sh`。読み取り側では省略時に標準を選ぶ。 |
+| `project_rel` [L94](../../crates/codex-harness/src/hooks/target.rs#L94) | 外側を起点とする相対パス。必須。`dev`、`team/app`、`../dev` が例。`.` は同じ場所を表す。引用符で囲む形式ではない。 |
+| 行の形式 [L74](../../crates/codex-harness/src/hooks/target.rs#L74) | 最初の `=` で分け、前後の空白を取る。空行と先頭が `#` の行を無視。未知のキー、重複、空の場所、絶対パスは不正。 |
+| ファイルの条件 [L36](../../crates/codex-harness/src/hooks/target.rs#L36) | 通常ファイルで 4,096 バイト以下。Git ルートと異なる現在地に目印がある場合も対象の指定エラーになる。 |
+| 場所の条件 [L100](../../crates/codex-harness/src/hooks/target.rs#L100) | 冒頭の親方向への移動は可能。子へ下りてから戻る指定、親自体の指定、実体と異なる経路、Git の最上位と違う先は採用しない。 |
 
 無効な指定を無視して、たまたま近くにある別のリポジトリを合格にすることはありません。`INVALID_VERIFY_TARGET` なら場所とリンクを確認します。
 
-**原文**　[`target.rs L31`](../../crates/codex-harness/src/hooks/target.rs#L31) · [`scaffold.sh L120`](../../codex/skills/project-init/scripts/scaffold.sh#L120)
+**原文**　[`target.rs L30`](../../crates/codex-harness/src/hooks/target.rs#L30) · [`scaffold.sh L120`](../../codex/skills/project-init/scripts/scaffold.sh#L120)
 
 [この章の先頭へ](#chapter)
 
@@ -120,7 +120,7 @@ project_rel=dev
 
 **入れ子**　入口は外側で起動します。検査側で開発先へ移るか、検査コマンドに対象を明示します。内側を自動的に作業ディレクトリにする処理はありません。
 
-**原文**　[`templates/project-codex/AGENTS.md`](../../templates/project-codex/AGENTS.md) · [`templates/project-codex/.codex/verify.sh`](../../templates/project-codex/.codex/verify.sh) · [`verify.rs L73`](../../crates/codex-harness/src/hooks/verify.rs#L73)
+**原文**　[`templates/project-codex/AGENTS.md`](../../templates/project-codex/AGENTS.md) · [`templates/project-codex/.codex/verify.sh`](../../templates/project-codex/.codex/verify.sh) · [`verify.rs L65`](../../crates/codex-harness/src/hooks/verify.rs#L65)
 
 [この章の先頭へ](#chapter)
 

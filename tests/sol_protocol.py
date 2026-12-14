@@ -364,6 +364,21 @@ runpy.run_path(sys.argv[0], run_name="__main__")"""
                 client.call(action, "case-a")
         self.assertEqual(calls, ["status", "status", "create", "run", "verify", "study"])
 
+    def test_status_recovers_the_same_request_only_for_transient_storage_errors(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from protocol import Client, Stop
+        client = object.__new__(Client)
+        args = ("status", "case-a", "--request-id", "req-1")
+        result = {"status": "planned"}
+        for reason in ("busy", "storage_error"):
+            with patch.object(client, "_call", side_effect=[Stop(reason), result]) as query:
+                self.assertIs(client.call(*args), result)
+                self.assertEqual([call.args for call in query.call_args_list], [args, args])
+        with patch.object(client, "_call", side_effect=Stop("environment")) as query:
+            with self.assertRaisesRegex(Stop, "^environment$"):
+                client.call(*args)
+            query.assert_called_once_with(*args)
+
     def test_dedicated_scratch_does_not_block_a_status_read_when_disconnected(self):
         scratch = self.root / "dedicated"
         scratch.mkdir(mode=0o700)

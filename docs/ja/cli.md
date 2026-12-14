@@ -160,14 +160,14 @@
 | --- | --- |
 | `--base FILE` [L158](../../crates/codex-harness/src/cli.rs#L158) | 必須。取り込む基準ファイル。このリポジトリでは `codex/config.base.toml`。 |
 | `--target FILE` [L216](../../crates/codex-harness/src/sync_config.rs#L216) | 反映先。省略時は設定ルートの `config.toml`。空なら空の表として扱い、不正な TOML や壊れたリンクはエラー。 |
-| `--check` [L221](../../crates/codex-harness/src/sync_config.rs#L221) | 書き込まない。既存の通常ファイルに基準の全項目が同じ値で入っていれば 0。欠落、値の違い、リンク、読込失敗などは 1。両方指定したときは表示より確認を優先。 |
-| `--dry-run` [L238](../../crates/codex-harness/src/sync_config.rs#L238) | 書き込まず統合後の全文を表示。端末固有の設定も含みうるため出力をそのまま共有しない。 |
+| `--check` [L228](../../crates/codex-harness/src/sync_config.rs#L228) | 書き込まない。既存の通常ファイルに基準の全項目が同じ値で入っていれば 0。欠落、値の違い、リンク、読込失敗などは 1。両方指定したときは表示より確認を優先。 |
+| `--dry-run` [L245](../../crates/codex-harness/src/sync_config.rs#L245) | 書き込まず統合後の全文を表示。端末固有の設定も含みうるため出力をそのまま共有しない。 |
 | 統合の規則 [L19](../../crates/codex-harness/src/sync_config.rs#L19) | 同じキーが双方で表なら中を再帰的に統合。値や配列なら基準側が置き換える。反映先だけにあるキーは残る。 |
 | 通常実行 [L135](../../crates/codex-harness/src/sync_config.rs#L135) | 既に合っていれば書き直さない。変更時には基準の先頭の `#:schema` 指示を残し再構成する。他のコメントや元の整形は失われうる。 |
 
 **例**　反映先だけにあるプロジェクトの設定は残ります。同じキーに別の推論強度があれば基準が優先します。単独で同期するときは自分で退避してください。
 
-**原文**　[`sync_config.rs L60`](../../crates/codex-harness/src/sync_config.rs#L60) · [`sync_config.rs L209`](../../crates/codex-harness/src/sync_config.rs#L209)
+**原文**　[`sync_config.rs L60`](../../crates/codex-harness/src/sync_config.rs#L60) · [`sync_config.rs L216`](../../crates/codex-harness/src/sync_config.rs#L216)
 
 **関連**　[導入スクリプトが行う変更](#installer)
 
@@ -181,7 +181,7 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| 引数と場所 [L12](../../scripts/install.sh#L12) | `-h`、`--help` は説明を表示。未知の引数は 2。`CODEX_HOME` と `BIN_DIR` が未指定なら `~/.codex` と `~/.local/bin`。 |
+| 引数と場所 [L13](../../scripts/install.sh#L13) | `-h`、`--help` は説明を表示。未知の引数は 2。`CODEX_HOME` と `BIN_DIR` が未指定なら `~/.codex` と `~/.local/bin`。 |
 | ビルド [L61](../../scripts/install.sh#L61) | 通常は Cargo で `--release --locked` ビルド。`CARGO_TARGET_DIR` にも対応し、成果物を権限 755 で配置。`--skip-build` は既に `BIN_DIR` に実行可能な本体がある場合に使う。 |
 | 退避 [L89](../../scripts/install.sh#L89) | 必要になったときだけ `backup-pre-harness-日時.識別子` を設定ルートに作る。同じリンクなら維持。置換が必要な既存項目は相対位置を保って移し、欠けた元はスキップ。 |
 | 共通の 5 項目 [L129](../../scripts/install.sh#L129) | `AGENTS.md`、`hooks.json`、`harness-policy.toml`、`rules`、`agents` のリンクを作る。独自の `BIN_DIR` では `hooks.json` に実際の実行先を書き込んで配置する。個人用 TOML は別に同期する。 |
@@ -211,7 +211,7 @@
 
 同期コマンド単独に導入スクリプトの退避手順は含まれません。設定のコピーにも個人情報が含まれうるので扱いに注意します。
 
-**原文**　[`install.sh L120`](../../scripts/install.sh#L120) · [`sync_config.rs L33`](../../crates/codex-harness/src/sync_config.rs#L33)
+**原文**　[`install.sh L157`](../../scripts/install.sh#L157) · [`sync_config.rs L33`](../../crates/codex-harness/src/sync_config.rs#L33)
 
 [この章の先頭へ](#chapter)
 
