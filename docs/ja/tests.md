@@ -35,7 +35,7 @@
 | 試験 | 対象と限界 |
 | --- | --- |
 | [`sol_hooks.rs`](../../crates/codex-harness/tests/sol_hooks.rs)・[`sol_protocol.py`](../../tests/sol_protocol.py) | `--fast` と `--full` に含む。Sol 未導入、非互換、不正 JSON、再帰、親と子の案内と保護、記録の重複・欠測・停止、依存・失効、版の競合、100 工程の差分と破損を調べる。時刻を制御し、監視時の延長、上限、重複した観測、進展不明を区別する。保存先は一時領域。 |
-| [`sol_integration.py`](../../tests/sol_integration.py) | 別途用意した Sol CLI、Git、本物の検査と固定の Codex 代役。承認と再送、保護対象、独立検査、レビュー、原本の変更、適用中断、検証失敗、再開、並列調査、集計、別の作業ツリー、連続適用と完了後の失効を確認する。[監視と復旧](sol.md#monitor)は同じプロセスの継続、層ごとの時間切れ、反復停止、拒否、変更した依頼への新しい承認と残枠を確認する。代役から OS の隔離の強さや実モデル内部の活動は測れない。 |
+| [`sol_integration.py`](../../tests/sol_integration.py) | 別途用意した Sol CLI、Git、本物の検査と固定の Codex 代役。承認と再送、保護対象、独立検査、レビュー、原本の変更、適用中断、検証失敗、再開、並列調査、集計、別の作業ツリー、連続適用と完了後の失効を確認する。[監視と復旧](sol.md#monitor)は同じプロセスの継続、層ごとの時間切れ、反復停止、拒否、変更した依頼への新しい承認と残枠を確認する。保存・排他、追加診断の対応有無、外側の検査入口と承認の一致、複数の登録先での同時実行も確認する。代役から OS の隔離の強さや実モデル内部の活動は測れない。 |
 | [`sol_codex.py`](../../tests/sol_codex.py) | 実際の Codex CLI の接続先を一時環境のループバックに限定した固定応答。登録前後と子での案内、親の指示、配布したスキルでの処理、解除、100 工程のツール出力と次の要求サイズを確認する。フックの信頼を自動承認しない。 |
 | [`sol_progress_experiment.py`](../../tests/sol_progress_experiment.py) | Phase 6 と同じ案件の照会、3〜100 工程の合成計画、失敗、変更・不変時、別端末、長期履歴の比較。時間、バイト、文字、子プロセス、任意の語彙を使った推定を分ける。 |
 | [`sol_experiment.py`](../../tests/sol_experiment.py) | 固定編集での 5 構成、同一の計算を使う直列・並列の比較。モデルの正答率、実費、人の判断時間は分からない。 |
@@ -62,19 +62,20 @@
 
 | 対象 | 確かめること |
 | --- | --- |
-| [配布ファイル](../../tests/plugin_install.py#L86) | 許可したファイル名だけが入り、実行権限、実行ファイルの内容、ライセンスと第三者表示が一致する。 |
-| [コミット指定と失敗](../../tests/plugin_install.py#L149) | ブランチが進んでも指定した版を取得する。存在しない版を指定したら、追加した配布元を外し、元の設定を残す。 |
-| [初回の導入](../../tests/plugin_install.py#L168) | 設定フォルダーがないホームでも導入、確認、解除ができる。 |
-| [配布元の重複](../../tests/plugin_install.py#L176) | ホームに同名の配布元があれば停止し、既存の設定を残す。 |
-| [対話と退避](../../tests/plugin_install.py#L185) | 日本語の回答、相対パス指定、再実行、退避ファイルの権限、導入後に利用者が追記した設定を確認する。 |
-| [既存の配布元](../../tests/plugin_install.py#L198) | 自分で先に登録していた配布元は解除後も残る。 |
-| [通常の 2 コマンド](../../tests/plugin_install.py#L204) | 日本語と空白のあるパスで登録する。既存の指示、認証の代用ファイル、ルールに変更がない。 |
+| [一括導入](../../tests/plugin_install.py#L86) | 空白を含むホームと独自の配置先で再導入、診断、フックの実行、保存先のリンクや実行ファイル欠落時の停止を確認する。 |
+| [配布ファイル](../../tests/plugin_install.py#L121) | 許可したファイル名だけが入り、実行権限、実行ファイルの内容、ライセンスと第三者表示が一致する。 |
+| [コミット指定と失敗](../../tests/plugin_install.py#L184) | ブランチが進んでも指定した版を取得する。存在しない版を指定したら、追加した配布元を外し、元の設定を残す。 |
+| [初回の導入](../../tests/plugin_install.py#L203) | 設定フォルダーがないホームでも導入、確認、解除ができる。 |
+| [配布元の重複](../../tests/plugin_install.py#L211) | ホームに同名の配布元があれば停止し、既存の設定を残す。 |
+| [対話と退避](../../tests/plugin_install.py#L220) | 日本語の回答、相対パス指定、再実行、退避ファイルの権限、導入後に利用者が追記した設定を確認する。 |
+| [既存の配布元](../../tests/plugin_install.py#L233) | 自分で先に登録していた配布元は解除後も残る。 |
+| [通常の 2 コマンド](../../tests/plugin_install.py#L239) | 日本語と空白のあるパスで登録する。既存の指示、認証の代用ファイル、ルールに変更がない。 |
 | [Codex の認識](../../tests/plugin_install.py#L33) | ローカルの app-server に問い合わせる。7 イベントは未信頼、スキルは `harness:project-init` と `harness:sol` を含むソース版の 13 件。モデルへの依頼は送らない。 |
-| [更新](../../tests/plugin_install.py#L218) | 配布元の更新と同じ版の再登録後にも実行ファイルが存在し、登録を確認できる。 |
-| [フックと記録](../../tests/plugin_install.py#L223) | フック定義のコマンドに架空の入力を渡す。許可と拒否が 1 件ずつで、専用の設定と記録が使われる。 |
-| [初回の設定保存](../../tests/plugin_install.py#L262) | ポリシーの権限、手作業で加えた変更の保持、ファイルの代わりに同名のフォルダーがある場合の停止を確認する。 |
-| [検査の実行結果](../../tests/plugin_install.py#L279) | ひな型、失敗する例、通る例で `not_run`、`failed`、`passed` がそれぞれ 1 件になる。 |
-| [解除後](../../tests/plugin_install.py#L289) | プラグインのキャッシュが外れ、利用者が編集した設定は残る。 |
+| [更新](../../tests/plugin_install.py#L253) | 配布元の更新と同じ版の再登録後にも実行ファイルが存在し、登録を確認できる。 |
+| [フックと記録](../../tests/plugin_install.py#L258) | フック定義のコマンドに架空の入力を渡す。許可と拒否が 1 件ずつで、専用の設定と記録が使われる。 |
+| [初回の設定保存](../../tests/plugin_install.py#L306) | ポリシーの権限、手作業で加えた変更の保持、既存ポリシーが消失した場合と同名のフォルダーがある場合の停止を確認する。 |
+| [検査の実行結果](../../tests/plugin_install.py#L321) | ひな型、失敗する例、通る例で `not_run`、`failed`、`passed` がそれぞれ 1 件になる。 |
+| [解除後](../../tests/plugin_install.py#L335) | プラグインのキャッシュが外れ、利用者が編集した設定は残る。 |
 
 Codex による発見と各コマンドの動作を分けて試験しています。個人のフックを自動的に信頼する操作や、対話画面でのモデルの応答は試験に含めません。
 
@@ -82,19 +83,19 @@ Codex による発見と各コマンドの動作を分けて試験していま�
 
 ## 単体試験　環境と実行管理
 
-試験名に添えた行番号から実際の入力と検査条件をたどれます。
+[端末環境の結合試験](../../crates/codex-harness/tests/runtime.rs) は、Git の対象が確認できないときの停止、相対ホーム、保存先のリンクや権限、実際のフック構成、Codex の診断結果を確認します。[外部コマンドの時間切れと出力上限](../../crates/codex-harness/src/hooks/verify.rs#L244)、[古い一時ファイルと設定同期](../../crates/codex-harness/src/sync_config.rs#L300)も個別に検査します。
 
 01〜03 は環境診断、04〜07 は Unix の検査実行管理。
 
 | 番号と試験名 | 試験が確かめる振る舞い |
 | --- | --- |
-| 01　`symlink_health_detects_broken_and_valid_symlinks` [L424](../../crates/codex-harness/src/doctor.rs#L424) | 壊れたリンクと有効なリンクを区別する。 |
-| 02　`private_dir_check_enforces_700_permissions` [L447](../../crates/codex-harness/src/doctor.rs#L447) | 個人用ディレクトリの権限が広すぎれば失敗し、所有者だけの設定を受け入れる。 |
-| 03　`config_not_symlink_check_rejects_missing_and_symlink_and_accepts_regular_file` [L467](../../crates/codex-harness/src/doctor.rs#L467) | 設定が欠けている、またはリンクの場合は拒み、通常のファイルは受け入れる。 |
-| 04　`unconfigured_requires_both_marker_and_status` [L207](../../crates/codex-harness/src/hooks/verify.rs#L207) | 未設定の判定には終了 78 と識別文字列の両方が必要。正常な高速実行も確認する。 |
-| 05　`bounded_output_redacts_complete_lines_and_discards_partial_secrets` [L218](../../crates/codex-harness/src/hooks/verify.rs#L218) | 長大な出力の途中から残った断片を落とし、完全な行は伏せ字にし、末尾の診断を残す。 |
-| 06　`closed_pipes_do_not_signal_process_success` [L228](../../crates/codex-harness/src/hooks/verify.rs#L228) | 両方の出力を閉じても、動き続ける子は正常終了と判定しない。 |
-| 07　`descendant_holding_a_pipe_cannot_extend_timeout` [L238](../../crates/codex-harness/src/hooks/verify.rs#L238) | 子孫がパイプを保持しても制限時間を延ばさずに処理し、残存を確認する。 |
+| 01　`symlink_health_detects_broken_and_valid_symlinks` [L482](../../crates/codex-harness/src/doctor.rs#L482) | 壊れたリンクと有効なリンクを区別する。 |
+| 02　`private_dir_check_enforces_700_permissions` [L505](../../crates/codex-harness/src/doctor.rs#L505) | 個人用ディレクトリの権限が広すぎれば失敗し、所有者だけの設定を受け入れる。 |
+| 03　`config_not_symlink_check_rejects_missing_and_symlink_and_accepts_regular_file` [L525](../../crates/codex-harness/src/doctor.rs#L525) | 設定が欠けている、またはリンクの場合は拒み、通常のファイルは受け入れる。 |
+| 04　`unconfigured_requires_both_marker_and_status` [L269](../../crates/codex-harness/src/hooks/verify.rs#L269) | 未設定の判定には終了 78 と識別文字列の両方が必要。正常な高速実行も確認する。 |
+| 05　`bounded_output_redacts_complete_lines_and_discards_partial_secrets` [L280](../../crates/codex-harness/src/hooks/verify.rs#L280) | 長大な出力の途中から残った断片を落とし、完全な行は伏せ字にし、末尾の診断を残す。 |
+| 06　`closed_pipes_do_not_signal_process_success` [L290](../../crates/codex-harness/src/hooks/verify.rs#L290) | 両方の出力を閉じても、動き続ける子は正常終了と判定しない。 |
+| 07　`descendant_holding_a_pipe_cannot_extend_timeout` [L300](../../crates/codex-harness/src/hooks/verify.rs#L300) | 子孫がパイプを保持しても制限時間を延ばさずに処理し、残存を確認する。 |
 
 **原文**　[`doctor.rs`](../../crates/codex-harness/src/doctor.rs) · [`verify.rs`](../../crates/codex-harness/src/hooks/verify.rs)
 
@@ -127,12 +128,12 @@ Codex による発見と各コマンドの動作を分けて試験していま�
 
 | 番号と試験名 | 試験が確かめる振る舞い |
 | --- | --- |
-| 14　`creates_fresh_config_preserving_schema_header` [L292](../../crates/codex-harness/src/sync_config.rs#L292) | 新しい設定を作り、先頭のスキーマ指定を残す。 |
-| 15　`preserves_runtime_sections_and_deep_merges_features` [L317](../../crates/codex-harness/src/sync_config.rs#L317) | 端末固有の表や機能を保持し、基準側の項目を深い階層まで統合する。 |
-| 16　`replaces_symlink_atomically_without_modifying_old_target` [L385](../../crates/codex-harness/src/sync_config.rs#L385) | 古いリンク先を変更せず、リンクを通常ファイルへ置き換える。 |
-| 17　`check_detects_drift_and_rejects_corrupted_target` [L427](../../crates/codex-harness/src/sync_config.rs#L427) | 基準との食い違いを見つけ、壊れた反映先は拒む。 |
-| 18　`mixed_events_separate_turn_decisions_from_verification` [L523](../../crates/codex-harness/src/telemetry.rs#L523) | 複数の種類や旧形式の記録を混ぜても、Stop の判断と実際の検査結果を区別する。 |
-| 19　`append_redacts_secrets_and_summarizes_recent_events` [L600](../../crates/codex-harness/src/telemetry.rs#L600) | 秘密を置換して記録し、対象期間のイベントを集計する。 |
+| 14　`creates_fresh_config_preserving_schema_header` [L317](../../crates/codex-harness/src/sync_config.rs#L317) | 新しい設定を作り、先頭のスキーマ指定を残す。 |
+| 15　`preserves_runtime_sections_and_deep_merges_features` [L342](../../crates/codex-harness/src/sync_config.rs#L342) | 端末固有の表や機能を保持し、基準側の項目を深い階層まで統合する。 |
+| 16　`replaces_symlink_atomically_without_modifying_old_target` [L410](../../crates/codex-harness/src/sync_config.rs#L410) | 古いリンク先を変更せず、リンクを通常ファイルへ置き換える。 |
+| 17　`check_detects_drift_and_rejects_corrupted_target` [L452](../../crates/codex-harness/src/sync_config.rs#L452) | 基準との食い違いを見つけ、壊れた反映先は拒む。 |
+| 18　`mixed_events_separate_turn_decisions_from_verification` [L536](../../crates/codex-harness/src/telemetry.rs#L536) | 複数の種類や旧形式の記録を混ぜても、Stop の判断と実際の検査結果を区別する。 |
+| 19　`append_redacts_secrets_and_summarizes_recent_events` [L613](../../crates/codex-harness/src/telemetry.rs#L613) | 秘密を置換して記録し、対象期間のイベントを集計する。 |
 
 **原文**　[`sync_config.rs`](../../crates/codex-harness/src/sync_config.rs) · [`telemetry.rs`](../../crates/codex-harness/src/telemetry.rs)
 
@@ -146,10 +147,10 @@ Codex による発見と各コマンドの動作を分けて試験していま�
 
 | 番号と試験名 | 試験が確かめる振る舞い |
 | --- | --- |
-| 20　`valid_codex_home_passes_all_checks` [L892](../../crates/codex-harness/src/validate.rs#L892) | 必要なファイルと実行先がそろった設定例を合格にする。 |
-| 21　`fails_when_agents_md_exceeds_4096_bytes` [L902](../../crates/codex-harness/src/validate.rs#L902) | 共通指示が 4,096 バイトを超えた場合に不合格とする。 |
-| 22　`fails_when_skill_frontmatter_missing_description` [L919](../../crates/codex-harness/src/validate.rs#L919) | スキル冒頭に説明がない場合に不合格とする。 |
-| 23　`fails_when_hook_binary_missing_or_not_executable` [L934](../../crates/codex-harness/src/validate.rs#L934) | フック実行先が欠けた場合などに不合格とする。 |
+| 20　`valid_codex_home_passes_all_checks` [L916](../../crates/codex-harness/src/validate.rs#L916) | 必要なファイルと実行先がそろった設定例を合格にする。 |
+| 21　`fails_when_agents_md_exceeds_4096_bytes` [L926](../../crates/codex-harness/src/validate.rs#L926) | 共通指示が 4,096 バイトを超えた場合に不合格とする。 |
+| 22　`fails_when_skill_frontmatter_missing_description` [L943](../../crates/codex-harness/src/validate.rs#L943) | スキル冒頭に説明がない場合に不合格とする。 |
+| 23　`fails_when_hook_binary_missing_or_not_executable` [L958](../../crates/codex-harness/src/validate.rs#L958) | フック実行先が欠けた場合などに不合格とする。 |
 | 24　`sanitize_branch_slug_rejects_traversal_and_converts_slashes` [L511](../../crates/codex-harness/src/worktree.rs#L511) | 危険な名前を受け付けず、スラッシュをフォルダー名用に変換する。 |
 | 25　`create_list_and_clean_protects_dirty_and_unmerged` [L520](../../crates/codex-harness/src/worktree.rs#L520) | 作成と一覧を確認し、未コミット変更・未統合のある作業先を通常削除から守る。 |
 | 26　`clean_allows_merged_clean_worktree_and_refuses_main` [L569](../../crates/codex-harness/src/worktree.rs#L569) | 統合済みで変更のない作業先は取り除けるが、主の場所は拒否する。 |
