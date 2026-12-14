@@ -80,7 +80,7 @@ def evidence(client, doc, plan, checks):
 
 def git(client, cwd, *args, patch=b""):
     env = dict(client.env, GIT_OPTIONAL_LOCKS="0", GIT_CEILING_DIRECTORIES=str(cwd.parent))
-    rc, out = execute(["git", *args], cwd, env, 30, patch)
+    rc, out = execute(["git", *args], cwd, env, 30, patch, action="apply", stage="git")
     require(rc == 0, "git_check_failed", 4)
     return out
 
@@ -290,7 +290,8 @@ def apply(client, path, case, opts, consent):
                         "permissions_changed", 4)
         require(sha(regular(script, 1048576)) == target["script_sha256"], "applied_files_changed", 4)
         before = snapshot(client, expected)
-        rc, log = execute([str(script), "--full"], client.root, client.env, client.timeout, combined=True)
+        rc, log = execute([str(script), "--full"], client.root, client.env, client.timeout, combined=True,
+                          action="project_check", stage="full")
         if rc == 0:
             progress["after"], ignored = passive_snapshot(client, expected)
             if ignored:
@@ -303,6 +304,8 @@ def apply(client, path, case, opts, consent):
     except (Stop, OSError, KeyboardInterrupt) as exc:
         code = exc.status if isinstance(exc, Stop) else 130 if isinstance(exc, KeyboardInterrupt) else 1
         report["project"] = {"status": {124: "timeout", 130: "interrupted"}.get(code, "unknown")}
+        if isinstance(exc, Stop) and "diagnostic" in exc.output:
+            report["diagnostic"] = exc.output["diagnostic"]
     report.update(ended_at=datetime.now(timezone.utc).isoformat(), outcome="succeeded" if not code else "incomplete")
     report["checksum"] = digest(report)
     try:

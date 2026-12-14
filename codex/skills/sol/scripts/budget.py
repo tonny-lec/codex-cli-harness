@@ -58,8 +58,7 @@ def retry_remaining(client, history, target):
     return max(0, 2 - failed)
 
 
-def admit(client, target):
-    history = client.history(target["case_id"], target["revision"])
+def admit(client, target, history):
     budget = usage(client, history)
     action = target["action"]
     requested = target["settings"].get("attempts", 1)

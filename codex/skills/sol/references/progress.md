@@ -1,6 +1,6 @@
 # Parent progress
 
-One opaque ID per goal. Show owners and dependencies once via native plan or short list. No live chat refresh.
+One opaque ID per goal. Show owners and dependencies once via native plan or short list. Track coordination and Sol's proposed technical steps separately. Bind technical planning to a Sol study. Never use a parent step to complete it. No live chat refresh.
 
 `track ID --revision 0` reads stdin JSON. Use brief non-sensitive labels.
 

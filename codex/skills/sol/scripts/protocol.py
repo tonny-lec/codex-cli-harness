@@ -125,10 +125,23 @@ def environment(root, state, *, read_only=False):
     return env
 
 
-def execute(argv, cwd, env, timeout, body=b"", limit=MAX_JSON, *, combined=False):
+def timing(action, elapsed_ms, seconds, *, layer="bridge", stage="unknown", progress="unknown"):
+    return dict(action=action, stage=stage, layer=layer, elapsed_ms=elapsed_ms,
+                limit_seconds=seconds, last_progress=progress)
+
+
+def execute(argv, cwd, env, timeout, body=b"", limit=MAX_JSON, *, combined=False,
+            action="unknown", stage="unknown", monitor=None, until=None):
     """Bound output, writes and wall time. Cancel the owned group on all premature exits."""
-    deadline = time.monotonic() + timeout
-    with selectors.DefaultSelector() as io:
+    started = time.monotonic()
+    deadline = started + timeout
+    if until is not None:
+        deadline = min(deadline, until)
+        require(deadline > started, "timeout", 124)
+    if monitor:
+        monitor.start(started)
+    # poll also accepts a regular file or /dev/null as the parent's control stream.
+    with (selectors.PollSelector() if monitor else selectors.DefaultSelector()) as io:
         process = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True,
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT if combined else subprocess.DEVNULL)
@@ -140,25 +153,48 @@ def execute(argv, cwd, env, timeout, body=b"", limit=MAX_JSON, *, combined=False
             else:
                 process.stdin.close()
             io.register(process.stdout, selectors.EVENT_READ)
+            if monitor:
+                io.register(monitor.stream, selectors.EVENT_READ)
             output = bytearray()
-            while io.get_map():
-                events = io.select(max(deadline - time.monotonic(), 0))
-                require(events and time.monotonic() < deadline, "timeout", 124)
+            while True:
+                now = time.monotonic()
+                if monitor:
+                    deadline = monitor.wake(now)
+                    now = time.monotonic()
+                    if now >= deadline:
+                        continue
+                if now >= deadline:
+                    raise subprocess.TimeoutExpired(argv, timeout)
+                if not io.get_map():
+                    try:
+                        return process.wait(timeout=deadline - now), bytes(output)
+                    except subprocess.TimeoutExpired:
+                        if not monitor:
+                            raise
+                        continue
+                events = io.select(deadline - now)
+                if time.monotonic() >= deadline:
+                    continue
                 for key, _ in events:
                     if key.fileobj == process.stdin:
                         body = body[os.write(key.fd, body[:65536]):]
                         if not body:
                             io.unregister(process.stdin)
                             process.stdin.close()
-                    else:
+                    elif key.fileobj == process.stdout:
                         chunk = os.read(key.fd, 65536)
                         if not chunk:
                             io.unregister(process.stdout)
+                            if monitor and monitor.stream in io.get_map():
+                                io.unregister(monitor.stream)
                         output.extend(chunk)
                         require(len(output) <= limit, "output_limit")
-            return process.wait(timeout=max(0, deadline - time.monotonic())), bytes(output)
+                    elif monitor.stream in io.get_map() and not monitor.read():
+                        io.unregister(monitor.stream)
         except subprocess.TimeoutExpired as exc:
-            raise Stop("timeout", 124) from exc
+            elapsed = round((time.monotonic() - started) * 1000)
+            raise Stop("timeout", 124, diagnostic=timing(action, elapsed, timeout, stage=stage),
+                       next="処理の状態と上限を確認し、復旧案の明示承認を待ってください") from exc
         finally:
             if process.returncode is None:
                 try:
@@ -304,7 +340,7 @@ class Client:
                 "harness_unavailable")
         return str(program)
 
-    def guard(self, paths=(), fields=None, task=None):
+    def guard(self, paths=(), fields=None, task=None, *, until=None):
         """Check the parent policy before sharing files or running a check. No simulated events."""
         names, checks = list(paths), []
         if task:
@@ -314,7 +350,8 @@ class Client:
                 checks.append(check["argv"])
         text = fields if isinstance(fields, str) and not task else json.dumps([fields, task], ensure_ascii=False)
         payload = json.dumps(dict(paths=names, text=text, checks=checks), ensure_ascii=False).encode()
-        rc, reply = execute([self.program(), "sol-guard"], self.root, self.env, 5, payload, 1024)
+        rc, reply = execute([self.program(), "sol-guard"], self.root, self.env, 5, payload, 1024,
+                            action="sol-guard", until=until)
         require(rc == 0 and decode(reply).get("allowed") is True, "policy_blocked", 2)
 
     def scan(self, files):
@@ -337,21 +374,38 @@ class Client:
         if batch:
             self.guard(fields="\n".join(batch))
 
-    def call(self, action, case=None, *args, body=b"", preview=False):
+    def call(self, action, case=None, *args, body=b"", preview=False, monitor=None, until=None, request_id=None):
         if action == "create":
             self.call("list", None, "--limit", "1")
         command = [str(self.binary), "case", action, *([case] if case else []), *map(str, args),
                    "--repo", str(self.root), "--json"]
         seconds = self.timeout if action in EFFECTS and not preview else min(self.timeout, 30)
-        rc, raw = execute(command, self.root, self.env, seconds, body)
-        doc = decode(raw)
-        validate(doc, action, rc, self.project, case)
+        started = time.monotonic()
+        phase = "preview" if preview else "unknown"
+        if action == "plan":
+            phase = "save" if body else "read"
+        rc, raw = execute(command, self.root, self.env, seconds, body, action=action, stage=phase,
+                          monitor=monitor, until=until)
+        elapsed = round((time.monotonic() - started) * 1000)
+        try:
+            doc = decode(raw)
+            validate(doc, action, rc, self.project, case)
+        except (Stop, KeyError, TypeError, ValueError, AttributeError) as exc:
+            if rc != 124:
+                raise
+            raise Stop("timeout", 124, protocol_error="invalid_response",
+                       diagnostic=timing(action, elapsed, "unknown", layer="unknown", stage=phase,
+                                         progress=monitor.last if monitor else "unknown"),
+                       next="Sol の応答を確認できません。状態と呼び出し元の期限を照合してください") from exc
         if rc and not (preview and rc == 3 and doc["error"]["code"] == "approval_required"):
             # No untrusted diagnostic text, logs, or arguments in error output.
             keep = ("project_id", "case_id", "revision", "plan_id", "run_id", "status", "operation",
                     "verification", "input_state", "replayed")
             details = {k: doc[k] for k in keep if k in doc}
-            self.guard(fields=details)
+            self.guard(fields=details, until=until)
+            if rc == 124 or doc["error"]["code"] == "stalled":
+                from monitor import backend_stop
+                details.update(backend_stop(action, doc, rc, elapsed, monitor, request_id))
             raise Stop(doc["error"]["code"], rc, **details)
         paths = []
         if not rc and action in ("show", "study", "compare", "plan", "draft", "artifacts", "review", "list"):
@@ -362,7 +416,7 @@ class Client:
             if action == "artifacts":
                 paths.extend(data.get("changed", []))
         # References and other metadata can predate the current policy or come from another client.
-        self.guard(paths, doc)
+        self.guard(paths, doc, until=until)
         return doc
 
     def history(self, case, revision, *, duplicates=None):

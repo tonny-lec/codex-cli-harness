@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = ROOT / "codex/skills/sol/scripts/bridge.py"
@@ -367,6 +368,212 @@ runpy.run_path(sys.argv[0], run_name="__main__")"""
         self.assertIsNone(summary["tokens_shown"])
         self.assertEqual(summary["elapsed_ms"]["p50"], 15)
         self.assertEqual(summary["timeouts"], 1)
+
+    def test_fixed_deadline_reports_action_without_disclosing_partial_output(self):
+        self.cli("enable", "--bin", self.sol, "--timeout", "1")
+        self.sol.write_text(STUB.replace('reply = json.loads', '''if action == "plan":
+    import signal
+    print("SENSITIVE_TEST", flush=True)
+    signal.pause()
+reply = json.loads'''))
+        result = self.cli("plan", "case-a", exit=124)
+        self.assertEqual(result["error"]["code"], "timeout")
+        d = result["diagnostic"]
+        self.assertEqual((d["action"], d["layer"], d["limit_seconds"]), ("plan", "bridge", 1))
+        self.assertEqual(d["stage"], "read")
+        self.assertEqual(d["last_progress"], "unknown")
+        self.assertGreaterEqual(d["elapsed_ms"], 1000)
+
+    def test_bare_deadline_exit_does_not_identify_the_killer(self):
+        self.cli("enable", "--bin", self.sol)
+        for raw in ["", "SENSITIVE_TEST", '{"outcome":"failed"}']:
+            self.response.write_text(raw)
+            (self.root / "code").write_text("124")
+            result = self.cli("doctor", exit=124)
+            d = result["diagnostic"]
+            self.assertEqual((d["action"], d["layer"], d["limit_seconds"]),
+                             ("capabilities", "unknown", "unknown"))
+            self.assertEqual(result["protocol_error"], "invalid_response")
+
+    def test_sol_stall_does_not_copy_diagnostic_text_or_guess_missing_counts(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from monitor import backend_stop
+        doc = dict(operation=None, stage="SENSITIVE_TEST", error=dict(code="stalled", message="SENSITIVE_TEST"))
+        data = backend_stop("run", doc, 1, 1000, None, "q")
+        self.assertNotIn("SENSITIVE_TEST", str(data))
+        self.assertEqual(data["diagnostic"]["repeat"]["count"], "unknown")
+        self.assertEqual(data["recovery"]["state"], "awaiting_approval")
+
+    def test_monitor_flags_only_apply_to_approved_execution(self):
+        self.cli("enable", "--bin", self.sol)
+        for args in [("plan", "case-a", "--wait", "60"), ("status", "case-a", "--max-wait", "90"),
+                     ("list", "--wait", "1"), ("draft", "case-a", "--recover", "context")]:
+            self.cli(*args, exit=2)
+        for args in [("--wait", "0"), ("--wait", "-1"), ("--wait", "1.2"), ("--max-wait", "1"),
+                     ("--wait", "20", "--max-wait", "10"), ("--recover", "reuse")]:
+            self.cli("study", "case-a", "--revision", "1", "--request-id", "req", "--question", "x",
+                     *args, exit=2)
+
+    def test_another_stopped_action_cannot_hide_the_original_recovery_target(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from monitor import prepare_recovery
+        from protocol import Stop, digest
+        original = dict(action="study", revision=1, request_id="q1", settings={"model_timeout": 10},
+                        question_sha256=digest("plan"))
+        old = dict(original, id="study-1", status="failed", reason="timeout", reference="old-study",
+                   approval_digest=digest(original))
+        other = dict(old, id="compare-2", action="compare", request_id="q2", reference="old-compare",
+                     status="interrupted", reason="interrupted", approval_digest="a"*64)
+        target = dict(original, revision=3, request_id="q3", settings={"model_timeout": 15})
+        preview = dict(replayed=False, approval=dict(target=target, digest=digest(target)))
+        with self.assertRaises(Stop) as unchanged:
+            prepare_recovery(preview, [other, old], "study", {"recover": "context"})
+        self.assertEqual(str(unchanged.exception), "recovery_unchanged")
+        target["question_sha256"] = digest("narrower plan")
+        preview["approval"]["digest"] = digest(target)
+        prepare_recovery(preview, [other, old], "study", {"recover": "split"})
+        self.assertEqual(preview["recovery"]["after"], old["id"])
+
+    def test_public_progress_extends_one_running_process_and_never_exceeds_maximum(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from monitor import Monitor
+        from protocol import Stop, digest
+        target = dict(case_id="c", request_id="q", revision=1, action="run", settings={"attempts": 2})
+        watch = Monitor(None, target, 10, 24)
+        op = dict(target, origin="parent", status="running", approval_digest=digest(target),
+                  check_calls=1, model_calls=0)
+        doc = dict(status="running", input_state="current", revision=2, operation=op, stage="before",
+                   verification=dict(passed=0, failed=0), attempt=0)
+        with patch.object(watch, "notify") as notify:
+            watch.start(100)
+            watch.observe(dict(doc, stage="model", attempt=1), 101)
+            self.assertEqual(watch.deadline, 110)  # Starting the model alone is not a result.
+            watch.observe(dict(doc, revision=3, verification=dict(passed=2, failed=0)), 103)
+            self.assertEqual(watch.activity, "unknown")  # Concurrent case changes invalidate the observation.
+            watch.observe(doc, 105)
+            self.assertEqual(watch.deadline, 110)
+            # A new check result is progress. Identical reads, elapsed time and calls alone are not.
+            doc["verification"]["passed"] = 1
+            watch.observe(doc, 108)
+            self.assertEqual(watch.deadline, 118)
+            op.update(check_calls=3, elapsed_ms=14000)
+            for tick in range(110, 116):
+                watch.observe(doc, tick)
+            self.assertEqual(watch.deadline, 118)
+            doc.update(stage="model", attempt=1)
+            watch.observe(doc, 116)
+            self.assertEqual(watch.deadline, 124)
+            self.assertTrue(notify.called)
+            with self.assertRaises(Stop) as caught:
+                watch.observe(dict(doc, stage="checks"), 124)
+            self.assertEqual(caught.exception.status, 124)
+            self.assertEqual(caught.exception.output["diagnostic"]["limit_seconds"], 24)
+            self.assertIn("next", caught.exception.output)
+
+    def test_a_checkpoint_in_the_second_half_of_the_window_is_observed_before_expiry(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from monitor import Monitor
+        from protocol import digest
+        target = dict(case_id="c", request_id="q", revision=1, action="verify", settings={"check_timeout": 30})
+        op = dict(target, origin="parent", status="running", approval_digest=digest(target),
+                  check_calls=2, model_calls=0)
+        rows = dict(passed=0, failed=0)
+        times = []
+
+        class Probe:
+            def call(self, *args, until):
+                times.append((args, until))
+                return dict(status="running", revision=2, operation=op, input_state="current", verification=rows)
+
+        watch = Monitor(Probe(), target, 10, 30)
+        with patch.object(watch, "notify"), patch("monitor.time.monotonic", side_effect=[105, 108]):
+            watch.start(100)
+            wake = watch.wake(105)
+            self.assertTrue(105 < wake < 110)
+            self.assertEqual(watch.deadline, 110)
+            rows["passed"] = 1
+            watch.wake(wake)
+            self.assertEqual(watch.deadline, 118)
+        self.assertEqual(len(times), 2)
+        for args, until in times:
+            self.assertEqual(args, ("status", "c", "--request-id", "q"))
+            self.assertLess(until, 110)
+
+    def test_parent_findings_cannot_defer_rechecking_the_running_request(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from monitor import Monitor
+        from protocol import digest
+        target = dict(case_id="c", request_id="q", revision=1, action="study", settings={})
+        op = dict(target, origin="parent", status="running", approval_digest=digest(target),
+                  check_calls=0, model_calls=1)
+        doc = dict(status="running", input_state="current", revision=2, operation=op)
+        watch = Monitor(None, target, 120, 300)
+        with patch.object(watch, "notify"), patch("monitor.probe", side_effect=[doc, dict(doc, revision=3)]) as probe, \
+                patch("monitor.time.monotonic", side_effect=[130, 160]):
+            watch.start(100)
+            watch.wake(130)
+            for seq, now in enumerate([140, 150, 159], 1):
+                watch.event(dict(seq=seq, kind="read", work=1, result=seq), now)
+            self.assertEqual(watch.deadline, 279)
+            watch.wake(160)
+            self.assertEqual(probe.call_count, 2)
+            self.assertEqual(watch.activity, "unknown")
+
+    def test_unknown_silence_and_duplicate_evidence_cannot_authorize_an_extension(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from monitor import Monitor
+        from protocol import Stop, digest
+        target = dict(case_id="c", request_id="q", revision=1, action="study", settings={})
+        watch = Monitor(None, target, 10, 30)
+        op = dict(target, origin="parent", status="running", approval_digest=digest(target),
+                  check_calls=0, model_calls=1)
+        doc = dict(status="running", input_state="current", revision=2, operation=op, stage="done",
+                   verification=dict(passed=20, failed=0), attempt=1)
+        with patch.object(watch, "notify"):
+            watch.start(100)
+            for tick in (102, 103, 104):
+                watch.observe(None, tick)
+            self.assertEqual(watch.deadline, 110)
+            watch.observe(doc, 105)  # The previous run's verification is unrelated to this study.
+            self.assertEqual(watch.deadline, 110)
+            first = dict(seq=1, kind="read", work=3, result=4)
+            watch.event(first, 106)
+            for tick in (107, 108, 109):
+                watch.event(first, tick)
+            self.assertEqual(watch.deadline, 116)
+            watch.observe(dict(doc, operation=dict(op, request_id="elsewhere")), 111)
+            self.assertEqual(watch.deadline, 116)
+            with self.assertRaises(Stop) as caught:
+                watch.observe(None, 116)
+            self.assertEqual(caught.exception.output["error"]["code"], "timeout")
+
+    def test_observation_input_cannot_launch_work_or_repeatedly_extend_a_silent_operation(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from monitor import Monitor
+        from protocol import Stop, digest
+        target = dict(case_id="c", request_id="q", revision=1, action="study", settings={})
+        watch = Monitor(None, target, 10, 60)
+        op = dict(target, origin="parent", status="running", approval_digest=digest(target),
+                  check_calls=0, model_calls=1)
+        doc = dict(status="running", input_state="current", revision=2, operation=op)
+        with patch.object(watch, "notify"):
+            watch.start(100)
+            watch.observe(doc, 102)
+            watch.observe(doc, 104)
+            event = dict(seq=1, kind="search", work=1, result=1)
+            for bad in [{"continue": 1}, {"continue": True}, {"actor": "human"}, {"command": "SENSITIVE_TEST"},
+                        dict(event, kind="SENSITIVE_TEST"), dict(event, result=True), dict(event, seq=513),
+                        dict(event, work=-1), dict(event, extra=1)]:
+                with self.assertRaises(Stop) as caught:
+                    watch.event(bad, 105)
+                self.assertNotIn("SENSITIVE_TEST", str(caught.exception.output))
+            self.assertEqual(watch.deadline, 110)
+            watch.event({"continue": 2}, 106)
+            self.assertEqual(watch.deadline, 116)
+            watch.observe(doc, 110)
+            with self.assertRaises(Stop):
+                watch.event({"continue": 3}, 111)
+            self.assertEqual(watch.deadline, 116)
 
     def test_unreadable_case_and_invalid_end_time_are_not_counted_as_zero_or_success(self):
         sys.path.insert(0, str(BRIDGE.parent))
