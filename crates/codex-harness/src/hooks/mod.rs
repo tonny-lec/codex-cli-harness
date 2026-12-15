@@ -816,9 +816,7 @@ pub fn record_telemetry(
         reason_code,
         duration_ms: started.elapsed().as_millis() as u64,
     };
-    if telemetry::append_for_role(codex_home, &ev, policy, session::role(input, codex_home))
-        .is_err()
-    {
+    if telemetry::append_for_role(codex_home, &ev, policy, session::role(input)).is_err() {
         eprintln!("codex-harness warning: could not record hook telemetry");
     }
 }

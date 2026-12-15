@@ -40,26 +40,15 @@ if [ -e "$policy" ] && [ ! -f "$policy" ]; then
   echo "ポリシーの保存先が通常のファイルではありません。" >&2
   exit 2
 fi
-has_registration() {
-  [ ! -e "$data/sol-bridge" ] && [ ! -L "$data/sol-bridge" ] || return 0
-  case "${SOL_BRIDGE_DIR-}" in /*) ;; *) return 1 ;; esac
-  # An empty private directory is valid on first install. Do not open any records.
-  if [ -L "$SOL_BRIDGE_DIR" ]; then return 0; fi
-  if [ ! -e "$SOL_BRIDGE_DIR" ]; then return 1; fi
-  if [ ! -d "$SOL_BRIDGE_DIR" ] || [ ! -r "$SOL_BRIDGE_DIR" ] || [ ! -x "$SOL_BRIDGE_DIR" ]; then
-    return 0
-  fi
-  for entry in "$SOL_BRIDGE_DIR"/*.json; do
-    if [ -e "$entry" ] || [ -L "$entry" ]; then return 0; fi
-  done
-  return 1
-}
 if [ ! -f "$policy" ]; then
   # Never restore defaults over a lost policy from an existing installation.
-  if { [ -e "$data/state" ] || [ -e "$data/telemetry" ] || has_registration; } && [ ! -f "$policy" ]; then
-    echo "既存のポリシーを確認できません。保存先と退避した設定を確認してください。" >&2
-    exit 2
-  fi
+  # Temporary files from other initializers are hidden. Preserve any existing user data.
+  for entry in "$data"/*; do
+    if { [ ! -r "$data" ] || [ -e "$entry" ] || [ -L "$entry" ]; } && [ ! -f "$policy" ]; then
+      echo "既存のポリシーを確認できません。保存先と退避した設定を確認してください。" >&2
+      exit 2
+    fi
+  done
   # Concurrent hooks may race on the first call. Publish only a complete file.
   temp="$(mktemp "$data/.policy.XXXXXXXX")"
   trap 'unlink "$temp"' EXIT

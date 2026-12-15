@@ -4,12 +4,6 @@
 
 The published v0.2.0 plugin for Codex CLI has seven hooks and twelve skills. It checks file targets and Git operations, runs project checks and records verification outcomes locally. It is independent of OpenAI.
 
-The source tree also has an optional skill, `$harness:sol`. See the [local build and opt-in guide in Japanese](docs/ja/sol.md#start). It requires a separate compatible Sol installation. Registration leaves normal conversations and development with the parent. Invoke `$harness:sol` (`$sol` in a full installation) only for the task you want to delegate. Model use, checks and application have distinct approval scopes. The published marketplace pin remains unchanged.
-
-For multi-step work the parent can show a plan, track dependencies across cases and resume from a compact view. The [progress CLI](docs/ja/sol.md#work) runs without a model. See the [measurements](docs/ja/sol-evaluation.md#phase7) for costs and limits.
-
-See [limits and parallel studies](docs/ja/sol.md#limits), [local reporting](docs/ja/telemetry.md#sol-reflection), [measurements and limitations](docs/ja/sol-evaluation.md#measure) and [disabling the integration](docs/ja/sol.md#remove).
-
 ## Quick start
 
 Use Git, Bash and a Codex CLI with `codex plugin` on macOS or Linux with glibc 2.34+ (arm64 or x86_64). We tested Codex CLI 0.177.4. If you use the older `scripts/install.sh` installation, review [migration](docs/ja/install.md#migrate) first to avoid duplicate hooks.
@@ -27,7 +21,7 @@ In the project, send this message to Codex.
 
 Review the commands, then ask Codex to configure them and demonstrate both a failing and a passing case. The bundled template exits with `78` until configured.
 
-For a [product-only checkout](docs/ja/project.md#workspace), start Codex in the outer workspace. Ask `$harness:project-init` to use the nested legacy layout with `./project` as the checkout, keeping `docs/`, `verify.sh` and `harness-tests/` in the parent. Each directory can have its own Git repository. The source build uses the same selection for `suggest`, Stop and explicit Sol requests.
+For a [product-only checkout](docs/ja/project.md#workspace), start Codex in the outer workspace. Ask `$harness:project-init` to use the nested legacy layout with `./project` as the checkout, keeping `docs/`, `verify.sh` and `harness-tests/` in the parent. Each directory can have its own Git repository. The source build uses the same selection for `suggest` and Stop.
 
 Codex records the marketplace and plugin registration. Your model, reasoning effort, permissions, credentials and existing instructions stay in place. Plugin data lives in `$CODEX_HOME/harness-plugin/` (normally `~/.codex/harness-plugin/`). The plugin includes the executables. You do not need Rust or a local clone.
 

@@ -42,9 +42,9 @@ class Contract(unittest.TestCase):
 
     def test_all_audit_rows_reference_executable_decisions(self):
         audit = (HERE / "audit.md").read_text(encoding="utf-8")
-        rows = re.findall(r"^\| ([ASVGXJN]\d\d) ([^|]+)\|", audit, re.M)
+        rows = re.findall(r"^\| ([ASVGXN]\d\d) ([^|]+)\|", audit, re.M)
         expected = {f"{prefix}{i:02}" for prefix, count in
-                    zip("ASVGXJN", (12, 12, 10, 16, 11, 7, 7)) for i in range(1, count + 1)}
+                    zip("ASVGXN", (12, 12, 10, 16, 11, 7)) for i in range(1, count + 1)}
         self.assertEqual(len(rows), len(expected))
         self.assertEqual({code for code, _ in rows}, expected)
         names = {reason for _, reason, _ in TABLE} | p.EFFECTS | {
@@ -368,21 +368,6 @@ class Contract(unittest.TestCase):
         s["plan"] = sha(x["request"])
         self.check(x, "HOLD", "RECEIPT_MISMATCH", "query_receipt")
 
-    def test_application_needs_resolution_and_full_evidence(self):
-        x = sample("sol.apply")
-        s = x["snapshot"]
-        s["facts"]["sol"]["manual"] = 1
-        s["scope"]["effects"].append("sol_resolution")
-        out = self.check(x, "ASK", "GRANT_REQUIRED")
-        self.assertIn("sol_resolution", out["needs"])
-        grant(x)
-        self.check(x, "ASK", "RESOLUTION_REQUIRED")
-        s["grants"][out["key"]]["resolution"] = sha("independent disposition")
-        self.check(x, "ALLOW", "GRANT_MATCH")
-        s["facts"]["passed"] = []
-        self.check(x, "HOLD", "REVIEW_INCOMPLETE")
-
-
     def test_inferred_file_changes_and_nested_layout(self):
         for name, effect in [("README.md", "readme_add"), ("Cargo.lock", "lock_add"),
                              ("src/.cache/info", "cache_add"), (".codex/verify.sh", "harness_change")]:
@@ -493,10 +478,6 @@ class Contract(unittest.TestCase):
             y = sample("edit")
             y["snapshot"]["mode"] = mode
             self.check(y, "DENY", "READ_ONLY")
-            z = sample("sol.study")
-            z["snapshot"]["mode"] = mode
-            self.check(z, "ASK", "GRANT_REQUIRED")
-            self.check(grant(z), "ALLOW", "GRANT_MATCH")
         x = sample("verify")
         x["snapshot"]["mode"] = "diagnose"
         self.check(x, "DENY", "READ_ONLY")
@@ -518,80 +499,17 @@ class Contract(unittest.TestCase):
         d["child_rights"] = ["read"]
         self.check(x, "ALLOW", "IN_SCOPE")
 
-    def test_attempt_bounds_and_pairing(self):
-        x = sample("sol.run")
+    def test_attempt_and_timeout_bounds(self):
+        x = sample("verify")
         f = x["snapshot"]["facts"]
         f["run"].update(attempts=2, timeout=180)
-        self.check(grant(x), "ALLOW", "GRANT_MATCH")
-        for key in ("case_left", "stage_left", "unresolved"):
-            old = f["sol"][key]
-            f["sol"][key] = 1
-            self.check(x, "HOLD", "SOL_BUDGET")
-            f["sol"][key] = old
-        for change in (dict(timeout=0), dict(timeout=181), dict(timeout=3601, limit=3601),
-                       dict(attempts=3, remaining=3), dict(attempts=0)):
+        self.check(x, "ALLOW", "IN_SCOPE")
+        for change in (dict(timeout=0), dict(timeout=181), dict(attempts=3), dict(attempts=0)):
             y = copy.deepcopy(x)
             y["snapshot"]["facts"]["run"].update(change)
             self.check(y, "HOLD", "RUN_LIMIT")
         f["run"].update(command=OLD)
         self.check(x, "HOLD", "COMMAND_CHANGED")
-        x = sample("sol.study")
-        sol = x["snapshot"]["facts"]["sol"]
-        sol.update(pair="disjoint")
-        self.check(x, "HOLD", "SOL_OVERLAP")
-        sol.update(jobs=2, pair="overlap")
-        self.check(x, "HOLD", "SOL_OVERLAP")
-        sol.update(pair="disjoint")
-        x["snapshot"]["scope"]["effects"] = ["parallel_study"]
-        self.check(grant(x), "ALLOW", "GRANT_MATCH")
-        sol["current"] = REV
-        self.check(x, "HOLD", "SOL_PREVIEW_CHANGED")
-
-    def test_sol_registration_is_bound_to_backend_and_project(self):
-        for action in ("sol.study", "sol.verify", "sol.apply"):
-            x = grant(sample(action))
-            sol = x["snapshot"]["facts"]["sol"]
-            for change in (dict(enabled=False), dict(backend=OLD), dict(project=OLD)):
-                clone = copy.deepcopy(x)
-                clone["snapshot"]["facts"]["sol"].update(change)
-                self.check(clone, "HOLD", "SOL_REGISTRATION_MISMATCH")
-            sol["backend"] = sol["registered_backend"] = OLD
-            self.check(x, "ASK", "GRANT_REQUIRED")
-
-    def test_sol_monitor_and_recovery_bind_a_new_human_decision(self):
-        x = grant(sample("sol.run"))
-        s = x["snapshot"]
-        sol = s["facts"]["sol"]
-        sol["monitor"] = dict(window=31, maximum=30, limit=900, digest=sha("bounds"))
-        self.check(x, "HOLD", "RUN_LIMIT")
-        sol["monitor"]["window"] = 30
-        self.check(x, "ASK", "GRANT_REQUIRED")
-        grant(x)
-        self.check(x, "ALLOW", "GRANT_MATCH")
-        sol["recovery"] = dict(stopped=False, strategy="split", digest=sha("recovery"),
-                               previous=OLD, revised=REV, prior_request="Q1", request="Q2",
-                               prior_revision=3, revision=4, prior_refs=[sha("old consent")])
-        self.check(x, "HOLD", "SOL_RECOVERY_BLOCKED")
-        r = sol["recovery"]
-        r["stopped"] = True
-        for field, invalid in (("revised", OLD), ("request", "Q1"), ("revision", 3)):
-            saved = r[field]
-            r[field] = invalid
-            self.check(x, "HOLD", "SOL_RECOVERY_BLOCKED")
-            r[field] = saved
-        self.check(x, "DENY", "EXTRA_EFFECT")
-        s["scope"]["effects"] = ["sol_recovery"]
-        out = self.check(x, "ASK", "GRANT_REQUIRED")
-        self.assertIn("sol_recovery", out["needs"])
-        grant(x)
-        g = s["grants"][out["key"]]
-        self.check(x, "ASK", "RECOVERY_REQUIRED")
-        g["recovery"] = dict(digest=r["digest"], reference=sha("old consent"))
-        self.check(x, "HOLD", "SOL_RECOVERY_BLOCKED")
-        g["recovery"]["reference"] = sha("new consent")
-        self.check(x, "ALLOW", "GRANT_MATCH")
-        g["recovery"]["digest"] = OLD
-        self.check(x, "HOLD", "SOL_RECOVERY_BLOCKED")
 
     def test_setup_and_opt_in_boundaries(self):
         x = grant(sample("setup"))
@@ -610,7 +528,7 @@ class Contract(unittest.TestCase):
         explicit = {file.parents[1].name for file in root.glob("*/agents/openai.yaml")
                     if re.search(r"^\s*allow_implicit_invocation:\s*false\s*$",
                                  file.read_text(encoding="utf-8"), re.M)}
-        self.assertEqual((len(names), len(explicit)), (13, 6))
+        self.assertEqual((len(names), len(explicit)), (12, 6))
         self.assertEqual(p.OPT_IN, explicit)
         self.assertEqual(p.IMPLICIT, names - explicit)
         for name in sorted(names):
@@ -756,12 +674,6 @@ class Contract(unittest.TestCase):
         x = sample("read")
         x["snapshot"]["facts"]["files"]["src/lib.rs"].update(links=0, expected="absent", current="absent")
         self.check(x, "HOLD", "FILE_ABSENT")
-        x = sample("sol.apply")
-        x["request"]["paths"] = x["snapshot"]["scope"]["paths"] = [".hidden"]
-        x["snapshot"]["plan"] = sha(x["request"])
-        files = x["snapshot"]["facts"]["files"]
-        files[".hidden"] = files.pop("src/lib.rs") | {"real": ".hidden"}
-        self.check(x, "DENY", "SOL_EDIT_FORMAT")
 
     def test_controls_cannot_be_changed_by_ordinary_paths(self):
         for name in ("crates/codex-harness/src/hooks/pre_tool.rs", "scripts/install.sh",

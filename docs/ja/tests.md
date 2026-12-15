@@ -6,7 +6,7 @@
 
 [検査を実行する前の準備](../../CONTRIBUTING.md) · [Rust テスト](../../crates/codex-harness/tests/) · [規則の検査](../../tests/rules_eval.sh)
 
-- [Sol 連携の試験](#sol-tests)
+- [フックの記録と集計の試験](#telemetry-tests)
 - [プラグインの導入・解除試験](#install-tests)
 - [単体試験　環境と実行管理](#tests1)
 - [単体試験　規則と伏せ字](#tests8)
@@ -26,21 +26,11 @@
 - [規則の試験　削除・通信・権限](#rulecase6)
 - [試験の入力ファイル](#fixture1)
 
-<a name="sol-tests"></a>
+<a name="telemetry-tests"></a>
 
-## Sol 連携の試験
+## フックの記録と集計の試験
 
-実モデル試験に必要な許可・費用はこれらの自動試験と分けます。[工程管理の再現・実測値](sol-evaluation.md#phase7-reproduce)と[従来の比較実験](sol-evaluation.md#reproduce)も参照してください。
-
-| 試験 | 対象と限界 |
-| --- | --- |
-| [`sol_hooks.rs`](../../crates/codex-harness/tests/sol_hooks.rs)・[`sol_protocol.py`](../../tests/sol_protocol.py) | `--fast` と `--full` に含む。Sol 未導入、非互換、登録先の指定、読み取り診断で書き込みと外部コマンド起動がないこと、旧登録の権限、入力と保存先の障害、状態の再照会、不正 JSON、再帰、登録後も親子に委譲指示が出ないことと保護の維持、記録の重複・欠測・停止、依存・失効、版の競合、100 工程の差分と破損を調べる。時刻を制御し、監視時の延長、上限、重複した観測、進展不明を区別する。保存先は一時領域。 |
-| [`sol_integration.py`](../../tests/sol_integration.py) | 別途用意した Sol CLI、Git、本物の検査と固定の Codex 代役。承認と再送、保護対象、独立検査、レビュー、原本の変更、適用中断、検証失敗、再開、並列調査、集計、別の作業ツリー、連続適用と完了後の失効を確認する。[監視と復旧](sol.md#monitor)は同じプロセスの継続、層ごとの時間切れ、反復停止、拒否、変更した依頼への新しい承認と残枠を確認する。保存・排他、追加診断の対応有無、旧登録からの再開、親子が別 Git の場合の開発先、外側の検査入口と承認の一致、引数不適合時の原本保持、複数の登録先での同時実行も確認する。代役から OS の隔離の強さや実モデル内部の活動は測れない。 |
-| [`sol_codex.py`](../../tests/sol_codex.py) | 実際の Codex CLI の接続先を一時環境のループバックに限定した固定応答。親子の通常入力には Sol が入らず、明示した依頼だけに本文が入ること、配布したスキルでの処理、解除、100 工程のツール出力と次の要求サイズを確認する。フックの信頼を自動承認しない。 |
-| [`sol_progress_experiment.py`](../../tests/sol_progress_experiment.py) | Phase 6 と同じ案件の照会、3〜100 工程の合成計画、失敗、変更・不変時、別端末、長期履歴の比較。時間、バイト、文字、子プロセス、任意の語彙を使った推定を分ける。 |
-| [`sol_experiment.py`](../../tests/sol_experiment.py) | 固定編集での 5 構成、同一の計算を使う直列・並列の比較。モデルの正答率、実費、人の判断時間は分からない。 |
-
-一時領域の回帰試験では、上位に空の `.git`、ワークツリーの参照ファイル、リンクがある場合の拒否を確認します。結合試験ではホストの `/tmp` と `/var/tmp` を変更せずに、前者に `.git` があり後者に書き込めない環境を再現します。外側の検証入口の認識、通常診断、登録、案件作成、模擬調査、差分の再検証を行い、照会で保存先にファイルが残らないことも確認します。[停止時の手順](sol.md#scratch)
+[`telemetry.rs`](../../crates/codex-harness/tests/telemetry.rs) は `--fast` と `--full` に含まれます。通常の会話とサブエージェントの両方で保護と検査結果を確認します。記録を止めても禁止操作は遮断されます。集計では役割が不明な旧形式、重複、欠測、期間外の行を区別します。
 
 <a name="install-tests"></a>
 
@@ -64,21 +54,21 @@
 
 | 対象 | 確かめること |
 | --- | --- |
-| [一括導入](../../tests/plugin_install.py#L86) | 空白を含むホームと独自の配置先で再導入、診断、フックの実行、保存先のリンクや実行ファイル欠落時の停止を確認する。 |
-| [配布ファイル](../../tests/plugin_install.py#L121) | 許可したファイル名だけが入り、実行権限、実行ファイルの内容、ライセンスと第三者表示が一致する。 |
-| [コミット指定と失敗](../../tests/plugin_install.py#L184) | ブランチが進んでも指定した版を取得する。存在しない版を指定したら、追加した配布元を外し、元の設定を残す。 |
-| [初回の導入](../../tests/plugin_install.py#L203) | 設定フォルダーがないホームでも導入、確認、解除ができる。 |
-| [配布元の重複](../../tests/plugin_install.py#L211) | ホームに同名の配布元があれば停止し、既存の設定を残す。 |
-| [対話と退避](../../tests/plugin_install.py#L220) | 日本語の回答、相対パス指定、再実行、退避ファイルの権限、導入後に利用者が追記した設定を確認する。 |
-| [既存の配布元](../../tests/plugin_install.py#L233) | 自分で先に登録していた配布元は解除後も残る。 |
-| [通常の 2 コマンド](../../tests/plugin_install.py#L239) | 日本語と空白のあるパスで登録する。既存の指示、認証の代用ファイル、ルールに変更がない。 |
-| [Codex の認識](../../tests/plugin_install.py#L33) | ローカルの app-server に問い合わせる。7 イベントは未信頼、スキルは `harness:project-init` と `harness:sol` を含むソース版の 13 件。モデルへの依頼は送らない。 |
-| [更新](../../tests/plugin_install.py#L253) | 配布元の更新と同じ版の再登録後にも実行ファイルが存在し、登録を確認できる。 |
-| [フックと記録](../../tests/plugin_install.py#L258) | フック定義のコマンドに架空の入力を渡す。許可と拒否が 1 件ずつで、専用の設定と記録が使われる。 |
-| [登録先の分離](../../tests/plugin_install.py#L308) | `SOL_BRIDGE_DIR` の指定、初回登録、ポリシー消失時の停止と復元、セッション開始と解除を確認する。 |
-| [初回の設定保存](../../tests/plugin_install.py#L334) | ポリシーの権限、手作業で加えた変更の保持、既存ポリシーが消失した場合と同名のフォルダーがある場合の停止を確認する。 |
-| [検査の実行結果](../../tests/plugin_install.py#L349) | ひな型、失敗する例、通る例で `not_run`、`failed`、`passed` がそれぞれ 1 件になる。 |
-| [解除後](../../tests/plugin_install.py#L363) | プラグインのキャッシュが外れ、利用者が編集した設定は残る。 |
+| [一括導入](../../tests/plugin_install.py#L84) | 空白を含むホームと独自の配置先で再導入、診断、フックの実行、保存先のリンクや実行ファイル欠落時の停止を確認する。 |
+| [配布ファイル](../../tests/plugin_install.py#L119) | 許可したファイル名だけが入り、実行権限、実行ファイルの内容、ライセンスと第三者表示が一致する。 |
+| [コミット指定と失敗](../../tests/plugin_install.py#L172) | ブランチが進んでも指定した版を取得する。存在しない版を指定したら、追加した配布元を外し、元の設定を残す。 |
+| [初回の導入](../../tests/plugin_install.py#L191) | 設定フォルダーがないホームでも導入、確認、解除ができる。 |
+| [配布元の重複](../../tests/plugin_install.py#L199) | ホームに同名の配布元があれば停止し、既存の設定を残す。 |
+| [対話と退避](../../tests/plugin_install.py#L208) | 日本語の回答、相対パス指定、再実行、退避ファイルの権限、導入後に利用者が追記した設定を確認する。 |
+| [既存の配布元](../../tests/plugin_install.py#L221) | 自分で先に登録していた配布元は解除後も残る。 |
+| [通常の 2 コマンド](../../tests/plugin_install.py#L227) | 日本語と空白のあるパスで登録する。既存の指示、認証の代用ファイル、ルールに変更がない。 |
+| [Codex の認識](../../tests/plugin_install.py#L34) | ローカルの app-server に問い合わせる。7 イベントは未信頼、スキルは `harness:project-init` を含む 12 件で一覧と一致。モデルへの依頼は送らない。 |
+| [更新](../../tests/plugin_install.py#L241) | 配布元の更新と同じ版の再登録後にも実行ファイルが存在し、登録を確認できる。 |
+| [フックと記録](../../tests/plugin_install.py#L246) | フック定義のコマンドに架空の入力を渡す。許可と拒否が 1 件ずつで、専用の設定と記録が使われる。 |
+| [初回フック前の既存データ](../../tests/plugin_install.py#L252) | 以前のデータがあるとき、消失したポリシーを既定値で補わず停止する。 |
+| [初回の設定保存](../../tests/plugin_install.py#L276) | ポリシーの権限、手作業で加えた変更の保持、既存ポリシーが消失した場合と同名のフォルダーがある場合の停止を確認する。 |
+| [検査の実行結果](../../tests/plugin_install.py#L291) | ひな型、失敗する例、通る例で `not_run`、`failed`、`passed` がそれぞれ 1 件になる。 |
+| [解除後](../../tests/plugin_install.py#L305) | プラグインのキャッシュが外れ、利用者が編集した設定は残る。 |
 
 Codex による発見と各コマンドの動作を分けて試験しています。個人のフックを自動的に信頼する操作や、対話画面でのモデルの応答は試験に含めません。
 
@@ -135,8 +125,8 @@ Codex による発見と各コマンドの動作を分けて試験していま�
 | 15　`preserves_runtime_sections_and_deep_merges_features` [L342](../../crates/codex-harness/src/sync_config.rs#L342) | 端末固有の表や機能を保持し、基準側の項目を深い階層まで統合する。 |
 | 16　`replaces_symlink_atomically_without_modifying_old_target` [L410](../../crates/codex-harness/src/sync_config.rs#L410) | 古いリンク先を変更せず、リンクを通常ファイルへ置き換える。 |
 | 17　`check_detects_drift_and_rejects_corrupted_target` [L452](../../crates/codex-harness/src/sync_config.rs#L452) | 基準との食い違いを見つけ、壊れた反映先は拒む。 |
-| 18　`mixed_events_separate_turn_decisions_from_verification` [L536](../../crates/codex-harness/src/telemetry.rs#L536) | 複数の種類や旧形式の記録を混ぜても、Stop の判断と実際の検査結果を区別する。 |
-| 19　`append_redacts_secrets_and_summarizes_recent_events` [L613](../../crates/codex-harness/src/telemetry.rs#L613) | 秘密を置換して記録し、対象期間のイベントを集計する。 |
+| 18　`mixed_events_separate_turn_decisions_from_verification` [L534](../../crates/codex-harness/src/telemetry.rs#L534) | 複数の種類や旧形式の記録を混ぜても、Stop の判断と実際の検査結果を区別する。 |
+| 19　`append_redacts_secrets_and_summarizes_recent_events` [L611](../../crates/codex-harness/src/telemetry.rs#L611) | 秘密を置換して記録し、対象期間のイベントを集計する。 |
 
 **原文**　[`sync_config.rs`](../../crates/codex-harness/src/sync_config.rs) · [`telemetry.rs`](../../crates/codex-harness/src/telemetry.rs)
 

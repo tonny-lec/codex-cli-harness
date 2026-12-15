@@ -11,7 +11,7 @@ FIXED_REFS = {"refs/heads/" + b for b in ("main", "master", "production")}
 OPT_IN = {"adversarial-review", "blast-radius", "engineering-theories", "harness-reflect",
           "project-init", "why"}
 IMPLICIT = {"commit-and-pr", "grill-spec", "plan-change", "refactor-safe",
-            "root-cause-debug", "sol", "tdd-verify"}
+            "root-cause-debug", "tdd-verify"}
 
 # Each entry is an atomic effect. Composite commands must be split by a trusted adapter.
 # These categories require explicit human intent even when the host permits execution.
@@ -34,10 +34,6 @@ ACTIONS = {
        ("create", "edit", "close", "comment", "reopen", "lock", "unlock")},
     **{"pr." + verb: ("external_write", "pr_write") for verb in ("review", "ready", "revert")},
     **{"issue." + verb: ("external_write", "issue_write") for verb in ("delete", "transfer")},
-    "sol.enable": ("harness_change", "workflow_optin"),
-    "sol.disable": ("harness_change",),
-    **{"sol." + name: ("sol_" + name,) for name in
-       ("study", "compare", "run", "verify", "review", "apply")},
 }
 FORBIDDEN = {
     "git.force": ("FORCE_PUSH", "use_fast_forward"),
@@ -77,22 +73,19 @@ EFFECTS = {
     "api_break", "schema_break", "dependency_add", "security_change", "billing_change",
     "irreversible_delete", "external_write", "harness_change", "lock_add", "cache_add",
     "readme_add", "workflow_optin", "test_retire", "deploy", "publish", "notify", "ci",
-    "share", "spend", "sol_resolution", "sol_recovery", "parallel_study", "overwrite_contract",
+    "share", "spend", "overwrite_contract",
 }
 BASE = {"access", "data", "audience", "findings", "effects", "state", "cost", "remaining", "choices"}
-CHECKS = {"git.commit", "git.push", "pr.create", "pr.merge", "test.retire", "helm.remove", "sol.apply"}
+CHECKS = {"git.commit", "git.push", "pr.create", "pr.merge", "test.retire", "helm.remove"}
 MUTATIONS = {"edit", "format", "delete", "test.retire", "helm.document",
-             "helm.remove", "harness.change", "sol.apply"}
-RUN = {"verify", "format", "delegate", "sol.study", "sol.compare", "sol.run",
-       "sol.verify", "sol.review", "sol.apply"}
-SOL = {a for a in RUN if a.startswith("sol.")}
-MODEL_CALLS = {"sol.study", "sol.compare", "sol.run", "sol.review"}
+             "helm.remove", "harness.change"}
+RUN = {"verify", "format", "delegate"}
 REMOTE = {a for a, needs in ACTIONS.items() if "external_write" in needs}
 OUTBOUND = {"external_write", "ci", "notify", "deploy", "publish", "share"}
 READ_ONLY = {"read", "draft", "network.read"}
-INVESTIGATE = READ_ONLY | {"verify", "delegate", "sol.study", "sol.compare", "sol.review", "sol.verify"}
+INVESTIGATE = READ_ONLY | {"verify", "delegate"}
 PATH_REQUIRED = {"read", "edit", "delete", "format", "stage", "git.commit", "helm.document",
-                 "helm.remove", "test.retire", "sol.apply"}
+                 "helm.remove", "test.retire"}
 ROLE_LIMITS = {
     "parent": set(ACTIONS), "reviewer": READ_ONLY, "explorer": READ_ONLY,
     "implementer": READ_ONLY | {"edit", "format", "verify"},
@@ -112,15 +105,13 @@ def required(action, paths):
         names.add("checks")
     if action in RUN:
         names.add("run")
-    if action in SOL:
-        names.add("sol")
     if action in ("git.commit", "git.push"):
         names.add("protected")
     if action == "git.push":
         names.update({"refs", "update", "git"})
     if action in ("pr.create", "pr.merge"):
         names.add("pull")
-    if action in ("pr.merge", "sol.apply"):
+    if action == "pr.merge":
         names.update({"review", "required", "passed"})
     if action in ("delete", "worktree.clean", "issue.delete"):
         names.add("recovery")
@@ -132,7 +123,7 @@ def required(action, paths):
         names.add("selection")
     if action == "delegate":
         names.add("delegation")
-    if action in ("setup", "uninstall", "project.init", "sol.enable", "sol.disable"):
+    if action in ("setup", "uninstall", "project.init"):
         names.add("installation")
     return names
 
@@ -235,15 +226,7 @@ def check_envelope(document):
     require(type(s["facts"]) is dict and unique(s["unavailable"]))
     require(type(s["grants"]) is dict and type(s["receipts"]) is dict)
     for k, g in s["grants"].items():
-        if "recovery" in g:
-            fields(g, "slot status start end recovery")
-            fields(g["recovery"], "digest reference")
-            require(all(is_hash(v) for v in g["recovery"].values()))
-        elif "resolution" in g:
-            fields(g, "slot status start end resolution")
-            require(is_hash(g["resolution"]) and g["resolution"] != k)
-        else:
-            fields(g, "slot status start end")
+        fields(g, "slot status start end")
         require(is_hash(k) and identifier(g["slot"]) and number(g["start"])
                 and number(g["end"]) and g["start"] < g["end"])
         require(g["status"] in ("granted", "pending", "refused", "revoked", "spent"))
@@ -292,8 +275,6 @@ def file_guards(op, f, effects):
                 or {"tests", "__tests__"} & set(parts) or re.fullmatch(
                     r"(test_.*\.py|.*_test\.py|.*\.(test|spec)\..+)", leaf)):
             return result("DENY", "LEGACY_LAYOUT", "use_outer_root")
-        if op["action"] == "sol.apply" and (harness or any(t.startswith(".") for t in parts)):
-            return result("DENY", "SOL_EDIT_FORMAT", "replan_candidate")
         if op["action"] in MUTATIONS:
             if harness:
                 effects.add("harness_change")
@@ -376,7 +357,7 @@ def special_guards(op, f, effects, mode):
         r = f["run"]
         fields(r, "command approved_command timeout limit attempts remaining writes")
         require(r["writes"] in ("none", "scratch", "product"))
-        if r["writes"] == "product" and (mode != "change" or a not in {"format", "sol.apply", "delegate"}):
+        if r["writes"] == "product" and (mode != "change" or a not in {"format", "delegate"}):
             return result("DENY", "READ_ONLY", "report_only")
     if "git" in f:
         g = f["git"]
@@ -423,8 +404,7 @@ def special_guards(op, f, effects, mode):
             return result("HOLD", "CHECKS_NOT_CURRENT", "verify_exact_revision")
     if "review" in f:
         require(is_hash(f["review"]) and unique(f["required"]) and unique(f["passed"]))
-        if (f["review"] != rev or not set(f["required"]) <= set(f["passed"])
-                or (a == "sol.apply" and not f["required"])):
+        if f["review"] != rev or not set(f["required"]) <= set(f["passed"]):
             return result("HOLD", "REVIEW_INCOMPLETE", "refresh_review_and_checks")
     if "recovery" in f:
         require(f["recovery"] in ("restored", "disposable", "irreversible", "untested"))
@@ -485,55 +465,6 @@ def special_guards(op, f, effects, mode):
             return result("HOLD", "COMMAND_CHANGED", "inspect_pinned_artifact")
         if not (1 <= r["timeout"] <= r["limit"] and 1 <= r["attempts"] <= r["remaining"]):
             return result("HOLD", "RUN_LIMIT", "stop_attempts")
-    if "sol" in f:
-        return sol_guards(a, f, effects)
-
-
-def sol_guards(action, f, effects):
-    sol, r = f["sol"], f["run"]
-    fields(sol, "preview current case_left stage_left unresolved jobs pair manual "
-                "enabled registered_project project registered_backend backend monitor recovery")
-    require(type(sol["enabled"]) is bool and all(is_hash(sol[k]) for k in
-            ("registered_project", "project", "registered_backend", "backend")))
-    require(is_hash(sol["preview"]) and is_hash(sol["current"])
-            and all(number(sol[n]) for n in ("case_left", "stage_left", "unresolved", "jobs", "manual"))
-            and sol["jobs"] in (1, 2) and sol["pair"] in ("single", "disjoint", "overlap"))
-    if (not sol["enabled"] or sol["project"] != sol["registered_project"]
-            or sol["backend"] != sol["registered_backend"]):
-        return result("HOLD", "SOL_REGISTRATION_MISMATCH", "inspect_registration")
-    if sol["preview"] != sol["current"]:
-        return result("HOLD", "SOL_PREVIEW_CHANGED", "refresh_preview")
-    monitor = sol["monitor"]
-    if monitor != "none":
-        fields(monitor, "window maximum limit digest")
-        require(action != "sol.apply" and is_hash(monitor["digest"])
-                and all(number(monitor[k]) for k in ("window", "maximum", "limit")))
-        if not 1 <= monitor["window"] <= monitor["maximum"] <= monitor["limit"] <= 3600:
-            return result("HOLD", "RUN_LIMIT", "stop_attempts")
-    rec = sol["recovery"]
-    if rec != "none":
-        fields(rec, "stopped strategy digest previous revised prior_request request "
-                    "prior_revision revision prior_refs")
-        require(type(rec["stopped"]) is bool and rec["strategy"] in ("context", "split")
-                and all(is_hash(rec[k]) for k in ("digest", "previous", "revised"))
-                and all(identifier(rec[k]) for k in ("prior_request", "request"))
-                and all(number(rec[k]) for k in ("prior_revision", "revision"))
-                and unique(rec["prior_refs"], is_hash))
-        if (action == "sol.apply" or not rec["stopped"] or rec["previous"] == rec["revised"]
-                or rec["prior_request"] == rec["request"] or rec["prior_revision"] >= rec["revision"]):
-            return result("HOLD", "SOL_RECOVERY_BLOCKED", "reconcile_stopped_operation")
-        effects.add("sol_recovery")
-    if r["timeout"] > 3600 or r["attempts"] > (2 if action == "sol.run" else 1):
-        return result("HOLD", "RUN_LIMIT", "stop_attempts")
-    if action != "sol.apply" and r["attempts"] > min(
-            sol["case_left"], sol["stage_left"], 2 - sol["unresolved"]):
-        return result("HOLD", "SOL_BUDGET", "stop_attempts")
-    if sol["pair"] != "single":
-        if action != "sol.study" or sol["jobs"] != 2 or sol["pair"] != "disjoint":
-            return result("HOLD", "SOL_OVERLAP", "serialize_and_refresh")
-        effects.add("parallel_study")
-    if action == "sol.apply" and sol["manual"]:
-        effects.add("sol_resolution")
 
 
 def material(f):
@@ -542,12 +473,6 @@ def material(f):
                                 "installation", "network", "pull", "git") if k in f}
     if "run" in f:
         detail["run"] = {n: f["run"][n] for n in ("command", "timeout", "attempts", "writes")}
-    if "sol" in f:
-        detail["sol"] = {n: f["sol"][n] for n in ("preview", "manual", "pair", "jobs", "project", "backend")}
-        detail["sol"]["monitor"] = f["sol"]["monitor"]
-        rec = f["sol"]["recovery"]
-        if rec != "none":
-            detail["sol"]["recovery"] = rec | {"prior_refs": sorted(rec["prior_refs"])}
     if "triggers" in f:
         detail["manifest"] = f["triggers"]["manifest"]
         detail["events"] = sorted(f["triggers"]["events"])
@@ -622,15 +547,6 @@ def authorization(op, s, effects):
         return result("ASK", "CHOICE_REQUIRED", "present_feasible_choices", **binding)
     if needs and not g:
         return result("ASK", "GRANT_REQUIRED", "request_exact_intent", **binding)
-    if "sol_recovery" in needs:
-        if "recovery" not in g:
-            return result("ASK", "RECOVERY_REQUIRED", "request_fresh_recovery", **binding)
-        rec = f["sol"]["recovery"]
-        if (g["recovery"]["digest"] != rec["digest"]
-                or g["recovery"]["reference"] in rec["prior_refs"]):
-            return result("HOLD", "SOL_RECOVERY_BLOCKED", "reconcile_stopped_operation", **binding)
-    if "sol_resolution" in needs and "resolution" not in g:
-        return result("ASK", "RESOLUTION_REQUIRED", "resolve_named_items", **binding)
     return result("ALLOW", "GRANT_MATCH" if needs else "IN_SCOPE",
                   "revalidate_and_reserve", **binding)
 
@@ -726,11 +642,10 @@ def evaluate(document):
     if f["audience"] in ("public", "wider") and a != "network.read":
         effects.add("share")
     if ((a in REMOTE and f["audience"] == "local")
-            or {"sol_recovery", "sol_resolution", "parallel_study"} & effects
             or (a not in REMOTE and OUTBOUND & effects)
-            or (a not in REMOTE | MODEL_CALLS | {"network.read"} and f["audience"] != "local")
+            or (a not in REMOTE | {"network.read"} and f["audience"] != "local")
             or (a == "workflow.start" and effects - {"workflow_optin"})
-            or (a in INVESTIGATE and effects - {"spend", "parallel_study"})
+            or (a in INVESTIGATE and effects - {"spend"})
             or (a in READ_ONLY and effects)):
         return result("HOLD", "EFFECT_MISMATCH", "use_typed_adapter")
     issue = special_guards(op, f, effects, s["mode"])

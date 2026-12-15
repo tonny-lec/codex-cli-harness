@@ -15,20 +15,14 @@
 
 ## 開発環境を確認する
 
-Git、Bash、Rust と Cargo、rustfmt、Clippy、Codex CLI、`jq` が必要です。検索には `rg`（`doctor` では参考情報）、連携の境界試験と補助スクリプトには Python 3.10 以上を使います。リポジトリのルートから実行します。
+Git、Bash、Rust と Cargo、rustfmt、Clippy、Codex CLI、`jq` が必要です。検索には `rg`（`doctor` では参考情報）、配布試験と補助スクリプトには Python 3.10 以上を使います。リポジトリのルートから実行します。
 
 ```bash
 cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
 ./.codex/verify.sh --fast
 ```
 
-検査は Cargo をオフラインで呼ぶため、初回は事前に対象環境の依存パッケージを取得します。高速検査は Rust のテスト、Sol がなくても動く Python の境界試験、コマンド規則の照合です。規則の試験は `codex execpolicy check` に判定対象の文字列を渡します。
-
-### Sol 連携を試す
-
-[操作ガイド](docs/ja/sol.md)も参照してください。`cargo build --locked --offline` 後、別途用意した Sol の実行ファイルを `python3 -B tests/sol_integration.py --sol /absolute/path/to/sol` で指定します。架空のデータと Codex の代役を使うためモデルと認証は不要です。承認した実モデル試験とは分けます。配布試験は Git 管理下のファイルで行い、開発用 `scripts/package.py local` は明示した連携ファイルをコミット前にも収録できます。通常の配布元・実行ファイル・認証情報を変更しないでください。
-
-[試験の種類](docs/ja/tests.md#sol-tests)と[実 CLI・比較実験の再現手順](docs/ja/sol-evaluation.md#reproduce)を確認してください。連携の公開契約を拡張する場合は、未導入・旧版での挙動、承認前の停止、故障時の原本の状態も対にして試します。
+検査は Cargo をオフラインで呼ぶため、初回は事前に対象環境の依存パッケージを取得します。高速検査は Rust のテストとコマンド規則の照合です。規則の試験は `codex execpolicy check` に判定対象の文字列を渡します。
 
 ### 全体検査を普段の設定から分離する
 
@@ -70,7 +64,7 @@ macOS 固有の変更はマージ前に Actions → Distribution → Run workflo
 gh run view "$RUN_ID" --json event,headBranch,jobs,conclusion | jq -e -f tests/distribution.jq
 ```
 
-Git、Python 3.10 以降、Codex CLI 0.177.4 で試験できます。手元の CPU 向けにビルドし、リポジトリのルートから実行します。プロジェクトの作業ツリーにある現在のファイルが対象です。
+Git、Python 3.10 以降、Codex CLI 0.177.4 で試験できます。手元の CPU 向けにビルドし、リポジトリのルートから実行します。ローカル版と配布版のどちらも Git が追跡するスキルとひな型を作業ツリーから収録します。
 
 ```bash
 cargo build --release --locked --offline

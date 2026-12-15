@@ -63,8 +63,6 @@ pub struct TelemetrySummary {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Role {
     Standalone,
-    SolParent,
-    SolWorker,
     CodexSubagent,
     #[default]
     #[serde(other)]

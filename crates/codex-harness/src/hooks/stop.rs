@@ -266,7 +266,7 @@ impl Stop<'_> {
             duration_ms: self.started.elapsed().as_millis() as u64,
             verification: Some(self.evidence),
         };
-        let role = super::session::role(self.input, self.home);
+        let role = super::session::role(self.input);
         if telemetry::append_for_role(self.home, &event, &self.policy, role).is_err() {
             output
                 .stderr

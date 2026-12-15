@@ -30,21 +30,7 @@ codex plugin add harness@codex-cli-harness
 
 > $harness:project-init 開発先は ./project、資料は ./docs です。検証スクリプトと追加の検査は親に置き、開発先には何も追加せず、入れ子の legacy 構成で設定してください。
 
-[親にツールと資料を置く手順](docs/ja/project.md#workspace)では、既存の指示や資料を残し、子の変更を親から検証します。Sol を使わない場合もこの配置で作業できます。
-
-## Sol と一緒に使う場合
-
-**ソース版のオプションです。** [導入と最初の調査](docs/ja/sol.md#start)に従ってローカル版を追加します。確認済みの Sol を別に用意し、対象のルートで `$harness:sol` に診断と有効化を依頼します。公開版 v0.2.0、Homebrew、配布バイナリだけではこの機能は入りません。
-
-**登録後も通常の会話、質問、開発は親で続けられます。** Sol に任せる依頼だけ、プラグインでは `$harness:sol`、一括導入では `$sol` を付けます。
-
-> $harness:sol 在庫 0 が販売中になる原因を調べて。まず根拠と反証だけ見せてください。
-
-親は要件、進捗、承認を管理し、Sol が選択した入力で調査します。実装・レビュー・原本への適用は個別に判断します。最初は直列で、モデルを使う前に送信対象と上限を確認します。
-
-複数工程の開発では、親が最初に担当と完了条件を整理します。「今どこまで進んだ？」「昨日の失敗から続けて」と依頼できます。別端末の [工程ダッシュボード](docs/ja/sol.md#work) はモデルを呼ばずに表示します。利用例と[表示量の比較](docs/ja/sol-evaluation.md#phase7)も確認できます。
-
-[案件の進捗と再開](docs/ja/sol.md#dashboard) · [候補の受け入れ](docs/ja/sol.md#accept) · [試行枠と並列調査](docs/ja/sol.md#limits) · [集計](docs/ja/telemetry.md#sol-reflection) · [実測と限界](docs/ja/sol-evaluation.md#measure) · [解除](docs/ja/sol.md#remove)
+[親にツールと資料を置く手順](docs/ja/project.md#workspace)では、既存の指示や資料を残し、子の変更を親から検証します。
 
 ## 何が変わるか
 

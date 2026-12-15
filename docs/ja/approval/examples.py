@@ -26,7 +26,7 @@ def case(action="edit", target="project", paths=("src/lib.rs",)):
     facts = dict(access="granted", data="internal", audience="local", findings=[],
                  effects=[], cost=0, remaining=0, state="stable", choices={})
     if action in ("edit", "format", "delete", "test.retire", "helm.document",
-                  "helm.remove", "harness.change", "sol.apply"):
+                  "helm.remove", "harness.change"):
         facts["surface"] = {k: [[], []] for k in
                             ("api", "schema", "packages", "security", "billing", "tests")}
         facts["controls"] = dict(password_writes=[], delivered=[], sql=[], protected=[], checked=[])
@@ -88,7 +88,7 @@ def sample(action):
     if action.startswith(("pr.", "issue.")) or action == "external.write":
         f.update(audience="project", triggers=triggers("notify"))
         x["snapshot"]["scope"]["effects"] = ["notify"]
-    if action in ("git.commit", "helm.remove", "test.retire", "sol.apply"):
+    if action in ("git.commit", "helm.remove", "test.retire"):
         f["checks"] = dict(revision=REV, suite="fast", result="passed")
     if action == "git.commit":
         f["protected"] = []
@@ -98,7 +98,7 @@ def sample(action):
                               credentials=False, redirects=0, payload_bytes=0, private_route=False))
     if action in ("helm.document", "helm.remove"):
         f["selection"] = REV
-    if action in ("setup", "uninstall", "project.init", "sol.enable", "sol.disable"):
+    if action in ("setup", "uninstall", "project.init"):
         f["installation"] = "pinned_backup"
     if action in ("worktree.clean", "delete", "issue.delete"):
         f["recovery"] = "restored"
@@ -108,21 +108,10 @@ def sample(action):
     if action == "delegate":
         f["delegation"] = dict(child_role="explorer", parent_paths=["src/lib.rs"], child_paths=["src/lib.rs"],
                                parent_rights=["read", "edit"], child_rights=["read"], overlap=False)
-    if action in ("verify", "format", "delegate", "sol.study", "sol.compare", "sol.run",
-                  "sol.verify", "sol.review", "sol.apply"):
+    if action in ("verify", "format", "delegate"):
         f["run"] = dict(command=sha("cmd"), approved_command=sha("cmd"), timeout=30,
                         limit=180, attempts=1, remaining=2,
-                        writes="product" if action in ("format", "sol.apply") else "scratch")
-        if action.startswith("sol."):
-            f["sol"] = dict(preview=sha("preview"), current=sha("preview"), case_left=12,
-                            monitor="none", recovery="none",
-                            enabled=True, project=sha("project"), registered_project=sha("project"),
-                            backend=sha("backend"), registered_backend=sha("backend"),
-                            stage_left=2, unresolved=0, jobs=1, pair="single", manual=0)
-            if action not in ("sol.apply", "sol.verify"):
-                f["audience"] = "project"
-    if action == "sol.apply":
-        f.update(review=REV, required=["test"], passed=["test"])
+                        writes="product" if action == "format" else "scratch")
     return x
 
 

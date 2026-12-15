@@ -2,9 +2,9 @@
 
 <a name="chapter"></a>
 
-# 04　13 のスキルと依頼文
+# 04　12 のスキルと依頼文
 
-`$` から始まる依頼文は Codex の入力欄に送ります。**公開版 v0.2.0 は従来の 12 件、ソース版は Sol 連携を含む 13 件です。** たとえば `$harness:project-init` で検査の設定を依頼できます。従来の一括導入では、各見出しにある `$project-init` のように `harness:` を外します。
+`$` から始まる依頼文は Codex の入力欄に送ります。**公開版 v0.2.0 とソース版はどちらも 12 件です。** たとえば `$harness:project-init` で検査の設定を依頼できます。従来の一括導入では、各見出しにある `$project-init` のように `harness:` を外します。
 
 <a name="skill-choice"></a>
 
@@ -14,7 +14,6 @@
 
 | 入力する名前 | 呼び方 | 仕事 |
 | --- | --- | --- |
-| [`$sol`](#s-sol) | 明示 | 指定した作業だけを委譲する。診断や設定は依頼時のみ |
 | [`$grill-spec`](#s-grill-spec) | 候補 | 要件のあいまいさを解く |
 | [`$plan-change`](#s-plan-change) | 候補 | 変更の計画を立てる |
 | [`$root-cause-debug`](#s-root-cause-debug) | 候補 | 不具合の原因を切り分ける |
@@ -33,14 +32,6 @@
 **原文**　[`codex/AGENTS.md`](../../codex/AGENTS.md) · [`why/agents/openai.yaml`](../../codex/skills/why/agents/openai.yaml)
 
 **関連**　[アプリまで動かす場合](project.md#appcheck)
-
-<a name="s-sol"></a>
-
-## `$sol`　技術作業を委譲する
-
-> `$harness:sol` このプロジェクトで利用できるか診断してください。まだ有効化しないでください。
-
-[登録後も](sol.md#modes)通常の会話と開発は親が担当します。Sol に任せると明示した依頼だけ、技術調査・計画作成・実装・候補検査・独立レビューから必要な工程を選びます。計画と実行の承認は別です。親は[進展と時間切れ](sol.md#monitor)を調べ、停止後は復旧案への明示承認を待ちます。候補のない読み取りレビューは承認された入力の調査で扱い、レビュー用に実装を開始しません。[操作例](sol.md#commands) · [スキル本文](../../codex/skills/sol/SKILL.md)
 
 <a name="s-grill-spec"></a>
 
@@ -313,9 +304,9 @@
 
 **原文**　[`harness-reflect/SKILL.md`](../../codex/skills/harness-reflect/SKILL.md) · [`harness-reflect/agents/openai.yaml`](../../codex/skills/harness-reflect/agents/openai.yaml) · [`summarize.sh`](../../codex/skills/harness-reflect/scripts/summarize.sh)
 
-Sol が有効な場所では `scripts/summarize.sh 30 --sol` で導入先全体のフックと対象ルートの案件を分けて集計できます。連携時はプラグイン同梱の実行ファイルか、一括導入の `CODEX_HARNESS_BIN`（既定 `~/.local/bin/codex-harness`）を使います。PATH の探索は単独の集計だけです。既定は読み取り専用の提案です。期間・母数・未取得項目を明示し、変更は承認後に限ります。
+既定は読み取り専用の提案です。期間・母数・未取得項目を明示し、変更は承認後に限ります。
 
-**関連**　[集計結果の各項目](telemetry.md#summary) · [Sol の分析](telemetry.md#sol-reflection)
+**関連**　[集計結果の各項目](telemetry.md#summary)
 
 [この章の先頭へ](#chapter)
 

@@ -38,7 +38,6 @@ fn main() {
                 2
             }
         },
-        Command::SolGuard => hooks::pre_tool::sol_guard(&codex_home),
         Command::Hook(args) => {
             let event = args.event;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
