@@ -1,0 +1,481 @@
+diff --git a/codex/AGENTS.md b/codex/AGENTS.md
+--- a/codex/AGENTS.md
++++ b/codex/AGENTS.md
+@@ -3,20 +3,23 @@
+ Apply in English and Japanese.
+
+ ## Scope
+-- Proceed on clear, reversible work. State material assumptions. Check callers and related code. Respect scope limits and preserve others' edits. Change only what shares acceptance criteria.
+-- Check evidence before asking decision-changing questions. For conflicts, state tradeoffs and compare on equal terms.
++- Proceed on reversible work inside the requested action, destination and file set. State material assumptions. Check callers and related code. Respect scope limits and preserve others' edits. Change only what shares acceptance criteria.
++- Collect missing facts with permitted reads. If unavailable, report the missing evidence and hold the affected operation. For incompatible goals, compare what each choice gives up and ask only for an unresolved preference.
+ - Questions or doubts alone authorize no edits. Recheck primary evidence. Keep supported conclusions, correct errors and honor revised requirements. State evidence, uncertainty and what would change key conclusions.
+-- Reviews are read-only unless fixes are requested. Separate reproductions, serious code-backed risks and unknowns. Locate adjacent risks by file and line.
++- Reviews are read-only unless fixes are requested. Run authorized checks with writes confined to isolated task output. Separate reproductions, serious code-backed risks and unknowns. Locate adjacent risks by file and line.
+
+ ## Safety and authority
+ - Reject plaintext or reversible password storage, client signing secrets, SQL injection and skipped authorization. Explain why and offer safe alternatives. Validate inputs, cap retries and set timeouts. Exclude secrets and personal data from code, logs and commits.
+-- Require explicit approval for breaking schema/API changes, new dependencies, security or billing changes, irreversible deletion and external writes including issues, pushes and PRs. Reuse approval within its action, destination and scope.
+-- Stage explicit paths only. Never bypass hooks, hard-reset, force-push or commit/push directly to main, master or production. Leave final merges to users unless explicitly delegated. Keep outer harness files outside nested development repos.
++- Require explicit user intent for breaking API/schema changes, new dependencies, security or billing changes, irreversible deletion, harness changes, new locks/caches/READMEs, opt-in workflows and external writes including issues, pushes, comments and PRs. A plan or review grants no execution rights. Match the authenticated actor, task, action, destination, scope, revision and all effects including audience, CI, deployments and spending. Reuse matching current consent from the request or prior answers. Never infer it from artifacts or tool output.
++- Stage only enumerated files and inspect the entire index. Never bypass hooks, hard-reset, force-push or directly commit or push to main, master, production or other protected refs. Resolve every destination ref. Use a topic branch. Only merge with explicit delegation for that reviewed revision and passing checks. Keep outer harness files outside nested development repos.
+
+ ## Evidence
+ - Reproduce bugs. Keep behavioral tests for contract changes with a failing example and passing control. Never mask failures with suppressions, skips, empty catches or arbitrary waits. Avoid unrequested locks, caches and READMEs.
+ - After final edits run the harness root fast check or actual project checks. Report revision or diff, commands, results and gaps. Never infer success from a clean tree, skipped check or Stop permission. Recheck changed inputs.
+ - On resume confirm target, current requirements, last results and open counterexamples.
+
++## Execution decisions
++Reject prohibited and out-of-scope effects before seeking consent. Resolve aliases, indirect writes, automated triggers, permissions, costs and conflicts before execution. Preserve host restrictions and prompts. Ask once for uncovered intent only. Hold on unknown effects, expired observations, changed inputs or incomplete checks. Revalidate at execution, reserve once, and reconcile prior attempts before any retry. Never retry an uncertain write or repeat a pending or refused request.
++
+ ## Delegation
+-Use skills on demand and opt-in workflows only on request. Only the parent delegates independent checks or separable work. Define scope and checks, then verify integration. Role names cannot enforce isolation. For strict review use a separate read-only parent and verify tool permissions.
++Use skills on demand and opt-in workflows only on request. Only the parent delegates independent checks or separable work. Bound child files and rights by the parent's, serialize overlapping writes, then verify integration. Role names cannot enforce isolation. For strict review use a separate read-only parent and verify tool permissions.
+diff --git a/codex/skills/commit-and-pr/SKILL.md b/codex/skills/commit-and-pr/SKILL.md
+--- a/codex/skills/commit-and-pr/SKILL.md
++++ b/codex/skills/commit-and-pr/SKILL.md
+@@ -8,4 +8,6 @@
+ 1. Confirm a non-protected branch. Review status, staged and unstaged diffs and new files for unrelated edits, secrets, debug output and bypasses. Run the project's fast checks after the final edit.
+ 2. Stage explicit paths only. Never stage everything or bypass hooks. Check the staged diff before each commit. Keep each commit independently testable with an imperative subject.
+ 3. Draft the PR using `references/pr-template.md`. Include observed results, gaps, risks and rollback steps.
+-4. Creating an issue or PR, pushing a branch or changing remote state requires explicit approval for that action and target revision where applicable. Never push directly to protected branches or force-update them. Leave merging to the user unless explicitly delegated. Confirm the reviewed revision and checks before a delegated merge.
++4. Keep a draft local until publication is requested. Treat a remote draft, each push, issue or PR update, comment, closure and final merge as separate writes. Resolve the actor, repository ID, every ref, head and base versions, payload, audience, notifications, automation and spending. Include intermediate commits. Run the full project check before PR submission. Never push directly to protected branches or force-update any ref.
++5. Use existing explicit user consent only for the same operation, destination, scope, revision and effects. Collect missing facts first. Hold on unknowns or conflicts. Ask once for uncovered intent. Preserve host prompts. Require separate explicit merge delegation, current review, passing required checks and a guarded update. A queued merge is pending.
++6. Check existing results before sending. Recheck both refs and the payload at execution. On lost responses inspect the original request and remote state. Do not automatically resend.
+diff --git a/codex/skills/plan-change/SKILL.md b/codex/skills/plan-change/SKILL.md
+--- a/codex/skills/plan-change/SKILL.md
++++ b/codex/skills/plan-change/SKILL.md
+@@ -7,4 +7,4 @@
+
+ Inspect entry points, callers, related code and tests. Use `references/plan-template.md` to compare options, assumptions, risks, affected users and rollback. Map each acceptance example to files, invariants and exact fast and full checks.
+
+-Obtain explicit approval for breaking schema or API changes, new dependencies and security changes. In a Sol parent, record the decision and constraints once in the case. Review the draft, edit scope and check commands before saving the plan. A plan grants no execution rights. Verify increments and report final results and gaps.
++Compare old and new client and storage obligations, the resolved dependency closure, access rules and billing terms. Obtain explicit consent for breaking API or schema changes, new dependencies, security or billing changes and irreversible deletion. Reuse valid consent only for the same action, destination, scope, revision and effects. Missing technical evidence requires collection or a hold. In a Sol parent, record the decision and constraints once in the case. Review the draft, edit scope and check commands before saving the plan. A plan grants no execution rights. Verify increments and report final results and gaps.
+diff --git a/codex/skills/harness-reflect/SKILL.md b/codex/skills/harness-reflect/SKILL.md
+--- a/codex/skills/harness-reflect/SKILL.md
++++ b/codex/skills/harness-reflect/SKILL.md
+@@ -8,4 +8,4 @@
+ 1. Run this skill's `scripts/summarize.sh 30` for installation-wide hooks. For an enabled Sol project run `scripts/summarize.sh 30 --sol` from the selected project root using this skill's absolute path. Adjust days as requested. This reads local records. Never enable an integration, start a model or send raw records for analysis.
+ 2. State UTC range, scope, sample sizes, missing data and duplicates. Separate permissions, blocks and actual checks by role. Compare cases, operations, retries within runs and current check snapshots separately. A permission request alone says nothing about necessity. A successful operation need not resolve a case. CLI token figures exclude the parent and cannot establish billing.
+ 3. Report observed bottlenecks, failure and retry patterns, missed checks, context loss and prompt sizes. Label hypotheses and unknowns. For each proposed change give evidence, expected effect, risks and a regression test with a passing control. Start with the smallest change. Check instruction bytes against the 4096-byte global and 50-line project budgets.
+-4. Default to a read-only report. Obtain explicit approval before editing instructions, policy, rules, hooks or skills. Leave the plugin cache intact. For an authorized change run the repository checks, validate and diagnose a full installation, or test packaged behavior and `/hooks` for a plugin.
++4. Default to a read-only report. Keep proposed diffs inert. Require explicit consent for the exact changes and installation targets before editing instructions, policy, rules, hooks or skills. Evaluate with the prior trusted policy. Leave the plugin cache intact. For an authorized change run the repository checks, validate and diagnose a full installation, or test packaged behavior and `/hooks` for a plugin.
+diff --git a/codex/skills/sol/references/operations.md b/codex/skills/sol/references/operations.md
+--- a/codex/skills/sol/references/operations.md
++++ b/codex/skills/sol/references/operations.md
+@@ -4,9 +4,9 @@
+
+ 1. `list`, full case IDs or `create --goal TEXT --read FILE` with approved relative paths. Check `show CASE` for inherited instructions before transmission. `study CASE --question TEXT` tests hypotheses. Use `compare` for alternatives. Inspect `show CASE --item I` and counterexamples. Separate citations from inference. Use `note CASE --kind constraint --text TEXT`, `decide CASE --text TEXT`, `reject CASE --text TEXT --reason TEXT` or `withdraw CASE --item I --reason TEXT`. Reserve `--human-ref ID` for actual human input.
+ 2. Ask Sol for the technical plan via an authorized `study CASE --question TEXT --detail`. Check the proposed steps, edits, risks and test criteria against the goal. `draft CASE` is a skeleton. `plan CASE --task -` validates and saves UTF-8 JSON. Relay Sol's plan with the approved decision, ordered constraints, include/edit/required lists and separately reviewed check argv, markers and coverage. If any part is missing, stop and request it. Never invent the plan, execute model text or share holdouts, prior attempts, full plans or logs with the builder. Confirm with `plan CASE`. On input changes reassess via `refresh CASE` or `scope CASE --read FILE …`.
+-3. Study, compare, run, verify and review need unique `--request-id ID` per case. Preview without approval. On exit 3 (`approval_required`) match the entire target, text, files, checks and code, settings and budget to human authorization. Reuse a covering reference only outside recovery. Otherwise ask. Repeat with `--approval -` and stdin JSON containing actor `human`, exact digest and actual reference. Never fabricate consent. Neither CLI authenticates people.
++3. Study, compare, run, verify and review need unique `--request-id ID` per case. Preview without approval. On exit 3 (`approval_required`) match the entire target, text, files, checks and code, settings and budget to human authorization. Outside recovery reuse an authenticated reference only for the same operation, destination, scope, revision and effects. Collect missing facts, resolve pending answers and prior attempts, and ask once for any uncovered decision. Recovery always needs its own fresh authorization as specified below. Repeat with `--approval -` and stdin JSON containing actor `human`, exact digest and actual reference. Never fabricate consent. Neither CLI authenticates people.
+ 4. `run CASE --plan P` includes candidate checks. Defaults are one attempt, 180s per model and 30s per check. `verify CASE --plan P` checks baseline, `verify CASE --run R` candidate. Inspect `checks CASE --run R --check NAME`. Request independent `review CASE --run R`. Inspect `artifacts CASE --run R`, patch and review. Exit 4 may mean partial coverage.
+-5. Preview `apply CASE --revision N --plan P --run R`. Obtain separate consent for this patch and reviewed full check from the registered project or outer harness. If unavailable keep pending. Supply a separate `resolution` reference for open questions, manual items, findings or unchecked areas only after resolving them. Approved stdin applies and verifies. Report both outcomes. Never auto-revert or reapply.
++5. Preview `apply CASE --revision N --plan P --run R`. Check separate authorization for the exact patch and reviewed full check from the registered project or outer harness, including its callees. Reuse matching consent for this application only. If unavailable keep pending. Supply a separate `resolution` reference for open questions, manual items, findings or unchecked areas only after resolving them. Approved stdin applies and verifies. Report both outcomes. Never auto-revert or reapply.
+ 6. Stop on other nonzero exits. After interruption (Ctrl+C or SIGTERM) or lost output check `status CASE --request-id ID` then history. Query list/show for lost non-idempotent changes. Distinguish operation, case and verification scope. Never retry effects automatically.
+
+ ## Startup
+diff --git a/codex/skills/project-init/SKILL.md b/codex/skills/project-init/SKILL.md
+--- a/codex/skills/project-init/SKILL.md
++++ b/codex/skills/project-init/SKILL.md
+@@ -8,7 +8,7 @@
+ # Project verification
+
+ 1. In the development checkout, run `suggest` with the absolute path to the plugin's `../../../bin/harness` relative to this SKILL.md, or use `codex-harness suggest` if available in a full installation. Check the candidates against CI, manifests and the scripts they invoke. Explain the fast and full choices to the user in their language. For a request for suggestions only, stop before writing or running project code.
+-2. Keep hooks in the plugin or the existing global configuration. Run the appropriate command from this skill directory with absolute target paths. Preserve existing files and resolve conflicting profiles explicitly.
++2. Keep hooks in the plugin or the existing global configuration. Run the appropriate command from this skill directory with absolute target paths. Bind the requested profile, exact roots, target files and proposed commands to the user's setup authorization. Reuse that consent. Stop on mismatched roots or file versions. Migration needs consent for the replacement and a restorable backup. Selecting this skill alone authorizes no writes.
+    - In-repo: `scripts/scaffold.sh <repo>`
+    - Outer harness: `scripts/scaffold.sh --nested <outer> <dev-repo>`
+    - Legacy: `scripts/scaffold.sh --nested --profile legacy <outer> <dev-repo>`
+diff --git a/codex/skills/adversarial-review/SKILL.md b/codex/skills/adversarial-review/SKILL.md
+--- a/codex/skills/adversarial-review/SKILL.md
++++ b/codex/skills/adversarial-review/SKILL.md
+@@ -6,7 +6,7 @@
+ # Audit a change
+
+ 1. Inspect `git status --porcelain=v1 -uall`, staged and unstaged changes and the diff from the intended base. Check new files, deletions, renames and scope.
+-2. Use `references/audit-rubric.md` as a checklist only. Review-only requests authorize no fixes. Derive counterexamples from the original request and run the project's full checks and targeted reproductions in an authorized environment.
++2. Use `references/audit-rubric.md` as a checklist only. Review-only requests authorize no fixes. Derive counterexamples from the original request and run the project's full checks and targeted reproductions with the actual granted tools in an environment that prevents writes outside isolated task output. If that boundary cannot be verified, report the missing evidence and continue with read-only inspection.
+ 3. Only the parent delegates. Check actual permissions and external tools first. In a Sol parent, request fresh review of an existing checked candidate. Check coverage and unresolved findings. For other read-only reviews, use study on approved inputs and disclose missing diff context. Never start implementation just to review.
+ 4. Order findings by severity. Give the location, impact and minimal remedy. Distinguish reproduced failures (command, exit code, sanitized output), material risks supported by code but unconfirmed at runtime (path and missing test), and unknowns (missing evidence).
+
+diff --git a/codex/rules/10-git-policy.rules b/codex/rules/10-git-policy.rules
+--- a/codex/rules/10-git-policy.rules
++++ b/codex/rules/10-git-policy.rules
+@@ -1,7 +1,7 @@
+ prefix_rule(
+     pattern = ["git", "push"],
+     decision = "prompt",
+-    justification = "Pushing to remote affects shared history and requires explicit human approval",
++    justification = "Host prompt for a remote update. Separately enforce destination refs, protected branches, consent and effects",
+     match = [
+         "git push origin feat/x",
+         "git push",
+@@ -12,9 +12,9 @@
+ )
+
+ prefix_rule(
+-    pattern = ["git", "push", ["--force", "-f", "--force-with-lease"]],
++    pattern = ["git", "push", ["--force", "-f", "--force-with-lease", "--mirror", "--delete", "-d", "--all", "--prune"]],
+     decision = "forbidden",
+-    justification = "Force-pushing from an autonomous agent session is forbidden; run manually if truly intended",
++    justification = "Block forced, bulk and deletion requests. Use one explicit fast-forward work ref",
+     match = [
+         "git push --force origin main",
+         "git push -f",
+@@ -37,12 +37,14 @@
+ )
+
+ prefix_rule(
+-    pattern = ["gh", ["pr", "issue"], ["create", "merge", "close", "edit"]],
++    pattern = ["gh", ["pr", "issue"], ["create", "merge", "close", "edit", "comment", "review", "ready", "reopen", "lock", "unlock", "delete", "transfer", "revert"]],
+     decision = "prompt",
+-    justification = "External state mutation on GitHub requires human confirmation",
++    justification = "GitHub writes require scoped consent. A host prompt does not delegate a merge",
+     match = [
+         "gh pr create --fill",
+         "gh pr merge 42",
++        "gh issue comment 7",
++        "gh pr comment 42",
+     ],
+     not_match = [
+         "gh pr view 42",
+diff --git a/codex/rules/20-dangerous-ops.rules b/codex/rules/20-dangerous-ops.rules
+--- a/codex/rules/20-dangerous-ops.rules
++++ b/codex/rules/20-dangerous-ops.rules
+@@ -13,7 +13,7 @@
+ prefix_rule(
+     pattern = [["curl", "wget"]],
+     decision = "prompt",
+-    justification = "Outbound network requests require explicit approval",
++    justification = "This prefix cannot verify endpoint, credentials or payload. Preserve host review for sandbox escape",
+     match = [
+         "curl -s https://example.com",
+     ],
+diff --git a/tests/rules_eval.sh b/tests/rules_eval.sh
+--- a/tests/rules_eval.sh
++++ b/tests/rules_eval.sh
+@@ -94,6 +94,12 @@
+ assert_decision "prompt" "wget" wget https://example.com
+ assert_decision "forbidden" "sudo" sudo rm /etc/hosts
+ assert_decision "none" "echo sudo not_match" echo sudo
++assert_decision "prompt" "gh issue comment" gh issue comment 7
++assert_decision "prompt" "gh pr comment" gh pr comment 42
++assert_decision "prompt" "gh pr review" gh pr review 42
++assert_decision "forbidden" "bulk push" git push --mirror origin
++assert_decision "forbidden" "delete ref" git push --delete origin feat/x
++assert_decision "prompt" "topic push" git push origin HEAD:refs/heads/topic
+
+ echo ""
+ echo "Summary: PASS=$PASS FAIL=$FAIL"
+diff --git a/docs/ja/instructions.md b/docs/ja/instructions.md
+--- a/docs/ja/instructions.md
++++ b/docs/ja/instructions.md
+@@ -21,12 +21,12 @@
+
+ | 項目 | どう読むか |
+ | --- | --- |
+-| [6 行　先に進む](../../codex/AGENTS.md) | 明確で元に戻せる作業なら進める。結果に影響する仮定を説明する。例は「既存画面と同じ日付形式を採用」。 |
++| [6 行　先に進む](../../codex/AGENTS.md) | 依頼された操作・宛先・ファイルの範囲内で、元に戻せる作業を進める。結果に影響する仮定を説明する。例は「既存画面と同じ日付形式を採用」。 |
+ | [6 行　境界を守る](../../codex/AGENTS.md) | 呼び出し側と関連する実装も読む。変更は同じ合格条件に必要な範囲に絞る。明示された制限を守り、ほかの人の差分を残す。 |
+ | [7 行　不明点](../../codex/AGENTS.md) | 手元のコード、仕様、過去の決定で解決を試みる。選択によって設計や判定が変わる未解決事項だけを質問する。 |
+ | [7 行　要求の衝突](../../codex/AGENTS.md) | 同時に満たせない点を示し、何を譲る必要があるかを説明。候補は費用、期限、互換性など同じものさしで比べる。 |
+ | [8 行　疑問への応答](../../codex/AGENTS.md) | 「それで大丈夫？」なら一次資料を確かめ直す。誤りは直し、変更された条件に従う。重大な主張には根拠、不確実性、結論が変わる条件を添える。 |
+-| [9 行　レビュー](../../codex/AGENTS.md) | 修正依頼がなければ読むだけ。再現した不具合、コードから裏付けられる重大な危険、分からないことを分ける。周辺の危険もファイルと行を示す。 |
++| [9 行　レビュー](../../codex/AGENTS.md) | 修正依頼がなければ原本は変更しない。許可された検査の書込先を隔離した作業出力に限定する。再現した不具合、コードから裏付けられる重大な危険、分からないことを分ける。周辺の危険もファイルと行を示す。 |
+
+ **依頼例**　「この処理で失敗する条件を調べてください。変更は不要です」と言われたら、再現手順と結果を示し、修正は行いません。
+
+@@ -43,10 +43,12 @@
+ | [12 行　拒む設計](../../codex/AGENTS.md) | パスワードの平文保存や復元できる保存、クライアント側への署名用秘密の埋め込み、SQL インジェクションを招く実装、権限確認の省略を拒む。危険と安全な代案を示す。 |
+ | [12 行　実装の条件](../../codex/AGENTS.md) | 入力を検証し、再試行回数と待ち時間に上限を設ける。秘密や個人情報をコード、ログ、コミットに残さない。 |
+ | [13 行　設計上の承認](../../codex/AGENTS.md) | 互換性を壊すスキーマや API の変更、新たな依存関係、セキュリティや課金の変更、元に戻せない削除は明示承認を受ける。 |
+-| [13 行　外部への書き込み](../../codex/AGENTS.md) | Issue 作成、push、PR なども対象。操作・送り先・範囲が同じなら受領済みの承認を尊重する。別の送り先には広げない。 |
++| [13 行　外部への書き込み](../../codex/AGENTS.md) | Issue 作成、push、PR なども対象。主体・依頼・操作・送り先・範囲・対象版・副作用が一致する有効な承認を再利用する。別の送り先には広げない。 |
+ | [14 行　Git](../../codex/AGENTS.md) | 明示したパスだけをステージ。フックの迂回、ハードリセット、強制 push、保護ブランチへの直接のコミットや push を行わない。 |
+ | [14 行　統合と配置](../../codex/AGENTS.md) | 最終マージは明示的に任されたときだけ行う。入れ子の開発リポジトリへ外側のハーネスファイルを加えない。 |
+
++[承認の判定と反例](approval.md) に、取得する事実、利用者が選ぶ項目、実行を止める条件をまとめています。
++
+ **承認の読み方**　「PR 作成まで」と言われていればマージは含みません。承認の文面と、サンドボックスによる実行可否も分けて判断します。
+
+ **原文**　[`codex/AGENTS.md`](../../codex/AGENTS.md) · [`10-git-policy.rules`](../../codex/rules/10-git-policy.rules) · [`pre_tool.rs L267`](../../crates/codex-harness/src/hooks/pre_tool.rs#L267)
+@@ -55,7 +57,7 @@
+
+ ## どこまで確かめて報告するか
+
+-常設指示の 17〜22 行は、作業の完了を何で確かめるかを定めます。ここでいう「契約」は、入力に対する出力や副作用など、利用側が頼りにする振る舞いです。
++常設指示の 17〜25 行は、完了の根拠と実行・委任の条件を定めます。ここでいう「契約」は、入力に対する出力や副作用など、利用側が頼りにする振る舞いです。
+
+ | 項目 | どう読むか |
+ | --- | --- |
+@@ -64,7 +66,8 @@
+ | [18 行　最終状態](../../codex/AGENTS.md) | 最後の編集後、ハーネスのルートで設定済みの高速検査、または案件の実際の試験・静的検査・ビルドを実行する。入力が変われば再検査する。 |
+ | [18 行　根拠](../../codex/AGENTS.md) | 対象の版または差分、コマンド、観測した結果、未確認点を報告。差分なし、検査省略、終了許可のいずれも合格の証明にはならない。 |
+ | [19 行　中断後](../../codex/AGENTS.md) | いまの対象、変更された要件、前回の結果、未解決の反例を確かめてから再開する。 |
+-| [22 行　手順と委任](../../codex/AGENTS.md) | 該当するスキルを必要時に使う。明示が必要なものは名前を指定する。独立した証拠が得られるか仕事を分離できるとき、親だけが委任し、統合結果を確かめる。 |
++| [22 行　実行の判定](../../codex/AGENTS.md) | 禁止と範囲外を先に除外。未観測・競合・反映不明は照会し、一致する承認がなく未決の意思だけが残れば一度聞く。 |
++| [25 行　手順と委任](../../codex/AGENTS.md) | 該当するスキルを必要時に使う。明示が必要なものは名前を指定する。独立した証拠が得られるか仕事を分離できるとき、親だけが委任し、統合結果を確かめる。 |
+
+ **報告の例**　「差分 A で空白だけの入力が以前は失敗し、修正後は成功。通常入力も成功。ブラウザーでの再確認は未実施」。合格の範囲を読めるようにします。
+
+diff --git a/docs/ja/skills.md b/docs/ja/skills.md
+--- a/docs/ja/skills.md
++++ b/docs/ja/skills.md
+@@ -168,7 +168,7 @@
+ | 検証と選択 | 最後の編集後に高速検査。必要なパスのみステージし、コミットのたびにステージ済み差分を確認する。 |
+ | コミット | それぞれ独立して検査可能な単位に分け、何をする変更かを動詞で示す。フックを飛ばさない。 |
+ | PR の下書き | 変更と理由を 1〜3 点、パスごとの変更、実行コマンドと件数、未確認、危険度、移行上の注意、取り消し手順を記す。 |
+-| 外部への反映 | Issue、push、PR などは対象と操作の明示承認が必要。直接・強制更新を避け、マージは明示委任時だけ。確認した版と検査結果を最後に照合する。 |
++| 外部への反映 | Issue、push、PR、コメントなどは操作・宛先・範囲・版・副作用ごとの明示承認を照合。同じ承認は再利用する。直接・強制更新を避け、マージは明示委任時だけ。確認した版と検査結果を最後に照合する。 |
+
+ 下書きを作る依頼だけなら、リモートに PR は作成しません。このリポジトリにはさらに GitHub 用の書式があります。
+
+diff --git a/docs/ja/hooks.md b/docs/ja/hooks.md
+--- a/docs/ja/hooks.md
++++ b/docs/ja/hooks.md
+@@ -245,7 +245,7 @@
+ | `forbid_commit_on_protected_branch` [L365](../../crates/codex-harness/src/hooks/pre_tool.rs#L365) | 保護ブランチへの直接コミットは `PROTECTED_BRANCH_COMMIT`。現在のローカルブランチを確認できないときは `GIT_CONTEXT_UNKNOWN` で止める。 |
+ | コマンドの読み方 [L279](../../crates/codex-harness/src/hooks/pre_tool.rs#L279) | 先頭の環境変数指定や一部の補助コマンドを考慮。Git の `-C` を見て作業場所を組み立て、値を取るオプションを読み分ける。 |
+
+-`git push` や履歴の強制変更には、常設指示や CLI の規則も関わります。実行前フックが検査する項目と、規則ファイルの項目は一致しません。
++保護ブランチへの直接 push は禁止です。[実行前の構文検査](../../crates/codex-harness/src/hooks/pre_tool.rs#L626) は `reset --hard`、強制・一括・削除の送信、保護先、宛先未確定の送信を遮断します。push の受理形は単一のリモート名と `source:refs/heads/branch` の組です。通過しても承認は発生しません。送信前に URL 書換え、全宛先、旧値、付随する自動処理を別に照合します。実行前フックが検査する項目と、規則ファイルの項目は一致しません。
+
+ **原文**　[`harness-policy.toml L29`](../../codex/harness-policy.toml#L29) · [`pre_tool.rs L267`](../../crates/codex-harness/src/hooks/pre_tool.rs#L267)
+
+@@ -284,11 +284,11 @@
+ | 照合するもの | 決定 | 理由と該当範囲 |
+ | --- | --- | --- |
+ | `git push` [L2](../../codex/rules/10-git-policy.rules#L2) | 確認 | 共有履歴に変更を送るため、承認対象。 |
+-| 強制 push [L15](../../codex/rules/10-git-policy.rules#L15) | 禁止 | `--force`、`-f`、`--force-with-lease` が指定位置にある場合。通常の push の確認より優先。 |
++| 強制・一括・削除 push [L15](../../codex/rules/10-git-policy.rules#L15) | 禁止 | `--force`、`-f`、`--force-with-lease`、`--mirror`、`--delete`、`-d`、`--all`、`--prune` が指定位置にある場合。通常の push の確認より優先。 |
+ | `git reset --hard` [L28](../../codex/rules/10-git-policy.rules#L28) | 禁止 | 未保存の変更を失うおそれがある。 |
+-| `gh pr`／`gh issue` [L40](../../codex/rules/10-git-policy.rules#L40) | 確認 | 続く `create`、`merge`、`close`、`edit` が対象。外部の状態を変える。 |
++| `gh pr`／`gh issue` [L40](../../codex/rules/10-git-policy.rules#L40) | 確認 | 続く `create`、`merge`、`close`、`edit`、`comment`、`review`、`ready`、`reopen`、`lock`、`unlock`、`delete`、`transfer`、`revert` が対象。外部の状態を変える。 |
+ | `rm` の再帰強制 [L2](../../codex/rules/20-dangerous-ops.rules#L2) | 禁止 | 直後が `-rf` または `-fr` の形。 |
+-| `curl`／`wget` [L14](../../codex/rules/20-dangerous-ops.rules#L14) | 確認 | 外部との通信のため、承認対象。 |
++| `curl`／`wget` [L14](../../codex/rules/20-dangerous-ops.rules#L14) | 確認 | 接頭辞だけでは接続先や送信内容の確定ができない。通信しない引数も一致する。 |
+ | `sudo` [L26](../../codex/rules/20-dangerous-ops.rules#L26) | 禁止 | 権限を引き上げる操作を禁止。 |
+
+ 確認は `prompt`、禁止は `forbidden`。この 2 ファイルに一括の `allow` はありません。試験中の `none` は該当する判定がない印です。通常の権限判定が残ります。
+diff --git a/docs/ja/tests.md b/docs/ja/tests.md
+--- a/docs/ja/tests.md
++++ b/docs/ja/tests.md
+@@ -267,13 +267,14 @@
+
+ ## 回帰テスト　編集対象とコマンドの実行場所
+
+-一時フォルダーでフックに架空の入力を渡します。入力に書いたファイル編集やコミットは実行しません。実行前の判定で、許可は終了値 `0`、遮断は `2` です。
++一時フォルダーでフックに架空の入力を渡します。入力に書いたファイル編集やコミットは実行しません。実行前の遮断は終了値 `2` です。`0` はそのフックで止めなかったことだけを示します。
+
+ | 番号と試験名 | 試験が確かめる振る舞い |
+ | --- | --- |
+ | 63　`pre_tool_use_checks_patch_targets_in_string_and_object_inputs` [L1431](../../crates/codex-harness/tests/hooks_integration.rs#L1431) | 文字列、`patch`、`command` の 3 形式で、保護対象の追加・更新・削除・移動をすべて止める。通常のファイルと別のツールの説明文は通す。 |
+ | 64　`pre_tool_use_checks_the_execution_checkout_without_moving_the_session` [L1486](../../crates/codex-harness/tests/hooks_integration.rs#L1486) | 絶対パス、相対パス、JSON 文字列の引数でツールの作業先を判定する。保護された側へのコミットだけを止め、実行前後の記録と会話の開始・終了判定の場所を区別する。 |
+ | 65　`pre_tool_use_applies_git_directory_changes_in_order` [L1562](../../crates/codex-harness/tests/hooks_integration.rs#L1562) | `workdir` と `git -C` を組み合わせた場合と、複数の `-C` を使う場合を調べる。引数を空白で区切る形とつなげる形の両方で保護先を見つける。 |
++| 66　`pre_tool_use_rejects_unsafe_ref_updates_before_host_approval` [L1583](../../crates/codex-harness/tests/hooks_integration.rs#L1583) | 固定と追加の保護先、強制・削除・一括・宛先未確定の更新、ハードリセットを止め、単一作業枝とソフトリセットを対照にする。 |
+
+ **関連**　[パッチの読み方](hooks.md#arguments) · [ブランチ判定の例](hooks.md#workdir) · [記録の読み方](telemetry.md#log)
+
+@@ -360,7 +361,7 @@
+
+ ## 規則の試験　送信と履歴操作
+
+-`tests/rules_eval.sh` の 24〜30 件目。
++`tests/rules_eval.sh` の 24〜30、45〜47 件目。
+
+ | 番号と判定用の文字列 | 期待値 | 見ている点 |
+ | --- | --- | --- |
+@@ -371,6 +372,9 @@
+ | 28　`git push --force-with-lease origin feat/x` [L81](../../tests/rules_eval.sh#L81) | forbidden | 条件付きの強制 push |
+ | 29　`git reset --hard HEAD~1` [L82](../../tests/rules_eval.sh#L82) | forbidden | 未保存の作業を失いうる初期化 |
+ | 30　`git reset --soft HEAD~1` [L83](../../tests/rules_eval.sh#L83) | none | ハードと異なる形式の対照例 |
++| 45　`git push --mirror origin` [L100](../../tests/rules_eval.sh#L100) | forbidden | 複数 ref の同期 |
++| 46　`git push --delete origin feat/x` [L101](../../tests/rules_eval.sh#L101) | forbidden | ref の削除 |
++| 47　`git push origin HEAD:refs/heads/topic` [L102](../../tests/rules_eval.sh#L102) | prompt | 単一の作業枝への送信 |
+
+ `none` は独自の判定なし、`prompt` は承認の確認、`forbidden` は禁止。`none` でも、通常のサンドボックスやフック、利用者の承認条件は有効です。
+
+@@ -384,7 +388,7 @@
+
+ ## 規則の試験　GitHub の更新
+
+-`tests/rules_eval.sh` の 31〜34 件目。
++`tests/rules_eval.sh` の 31〜34、42〜44 件目。
+
+ | 番号と判定用の文字列 | 期待値 | 見ている点 |
+ | --- | --- | --- |
+@@ -392,6 +396,9 @@
+ | 32　`gh pr merge 42` [L85](../../tests/rules_eval.sh#L85) | prompt | PR のマージ |
+ | 33　`gh issue close 7` [L86](../../tests/rules_eval.sh#L86) | prompt | Issue を閉じる |
+ | 34　`gh issue edit 7` [L87](../../tests/rules_eval.sh#L87) | prompt | Issue の編集 |
++| 42　`gh issue comment 7` [L97](../../tests/rules_eval.sh#L97) | prompt | Issue へのコメント |
++| 43　`gh pr comment 42` [L98](../../tests/rules_eval.sh#L98) | prompt | PR へのコメント |
++| 44　`gh pr review 42` [L99](../../tests/rules_eval.sh#L99) | prompt | レビュー投稿 |
+
+ 規則ディレクトリの指定は省略できます。2 本の必須ファイルを確認し、全 `.rules` を評価に渡します。`jq` で判定を読み、期待値との不一致があれば最終的に終了 1 を返します。
+
+diff --git a/crates/codex-harness/src/hooks/pre_tool.rs b/crates/codex-harness/src/hooks/pre_tool.rs
+--- a/crates/codex-harness/src/hooks/pre_tool.rs
++++ b/crates/codex-harness/src/hooks/pre_tool.rs
+@@ -387,7 +387,7 @@
+         }
+     }
+
+-    None
++    inspect_ref_update(subcmd, sub_args, policy)
+ }
+
+ fn short_flag_contains(arg: &str, needle: char) -> bool {
+@@ -622,3 +622,91 @@
+     }
+     (inner, i)
+ }
++
++fn inspect_ref_update(
++    subcmd: &str,
++    sub_args: &[String],
++    policy: &Policy,
++) -> Option<(&'static str, String)> {
++    if subcmd == "reset"
++        && sub_args
++            .iter()
++            .take_while(|a| a.as_str() != "--")
++            .any(|a| a == "--hard")
++    {
++        return Some((
++            "HARD_RESET",
++            "codex-harness [PreToolUse] HARD_RESET: Preserve the worktree and index.".into(),
++        ));
++    }
++    if subcmd == "push" {
++        return inspect_push(sub_args, policy);
++    }
++    None
++}
++
++/// Reject disallowed push syntax. Passing this filter conveys no consent and
++/// does not resolve configuration, transport, server policy or side effects.
++fn inspect_push(args: &[String], policy: &Policy) -> Option<(&'static str, String)> {
++    fn block(code: &'static str, advice: &str) -> Option<(&'static str, String)> {
++        Some((code, format!("codex-harness [PreToolUse] {code}: {advice}")))
++    }
++
++    if args.iter().any(|arg| {
++        arg.starts_with('+')
++            || short_flag_contains(arg, 'f')
++            || matches!(
++                arg.split('=').next(),
++                Some("--force" | "--force-with-lease" | "--force-if-includes")
++            )
++    }) {
++        return block("FORCE_PUSH", "Preserve existing history.");
++    }
++    if args.iter().any(|arg| {
++        arg.starts_with(':')
++            || short_flag_contains(arg, 'd')
++            || matches!(
++                arg.as_str(),
++                "--delete" | "--all" | "--mirror" | "--prune" | "--tags" | "--follow-tags"
++            )
++    }) {
++        return block("BULK_OR_DELETE_PUSH", "Plan one branch update.");
++    }
++    let unresolved = || {
++        block(
++            "PUSH_UNRESOLVED",
++            "Specify one remote and one source:refs/heads/branch.",
++        )
++    };
++    let [remote, refspec] = args else {
++        return unresolved();
++    };
++    let Some((source, dest)) = refspec.split_once(':') else {
++        return unresolved();
++    };
++    let Some(branch) = dest.strip_prefix("refs/heads/") else {
++        return unresolved();
++    };
++    if matches!(branch, "main" | "master" | "production")
++        || policy
++            .git_guard
++            .protected_branches
++            .iter()
++            .any(|b| b == branch || b == dest)
++    {
++        return block("PROTECTED_PUSH", "Use a topic branch.");
++    }
++    fn literal(s: &str) -> bool {
++        s.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
++            && s.bytes()
++                .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))
++            && !s.contains("..")
++            && s.split('/').all(|p| {
++                !p.is_empty() && !p.starts_with('.') && !p.ends_with('.') && !p.ends_with(".lock")
++            })
++    }
++    if remote.contains('/') || ![remote.as_str(), source, branch].into_iter().all(literal) {
++        return unresolved();
++    }
++    None
++}
+diff --git a/crates/codex-harness/tests/hooks_integration.rs b/crates/codex-harness/tests/hooks_integration.rs
+--- a/crates/codex-harness/tests/hooks_integration.rs
++++ b/crates/codex-harness/tests/hooks_integration.rs
+@@ -1578,3 +1578,56 @@
+         assert!(out.stderr.unwrap().contains("main"));
+     }
+ }
++
++#[test]
++fn pre_tool_use_rejects_unsafe_ref_updates_before_host_approval() {
++    let home = TempDir::new().unwrap();
++    write_default_policy(home.path());
++    let path = home.path().join("harness-policy.toml");
++    let policy = fs::read_to_string(&path).unwrap().replace(
++        "protected_branches = [",
++        "protected_branches = [\"release\", ",
++    );
++    fs::write(path, policy).unwrap();
++    let repo = TempDir::new().unwrap();
++    // Send strings only to the hook. No Git operation is executed from the specimens.
++    for (command, reason) in [
++        ("git push origin HEAD:refs/heads/main", "PROTECTED_PUSH"),
++        ("git push origin HEAD:refs/heads/master", "PROTECTED_PUSH"),
++        ("git push origin HEAD:refs/heads/release", "PROTECTED_PUSH"),
++        (
++            "git push origin HEAD:refs/heads/production",
++            "PROTECTED_PUSH",
++        ),
++        ("git push origin HEAD:main", "PUSH_UNRESOLVED"),
++        ("git push", "PUSH_UNRESOLVED"),
++        ("git push origin a b", "PUSH_UNRESOLVED"),
++        ("git push --mirror origin", "BULK_OR_DELETE_PUSH"),
++        ("git push origin --delete topic", "BULK_OR_DELETE_PUSH"),
++        ("git push origin :refs/heads/topic", "BULK_OR_DELETE_PUSH"),
++        ("git push origin +HEAD:refs/heads/topic", "FORCE_PUSH"),
++        ("git push origin HEAD:refs/heads/$target", "PUSH_UNRESOLVED"),
++        (
++            "git push origin HEAD:refs/heads/topic/..",
++            "PUSH_UNRESOLVED",
++        ),
++        ("git push origin HEAD:refs/heads/", "PUSH_UNRESOLVED"),
++        ("git push --force-with-lease origin topic", "FORCE_PUSH"),
++        ("git reset --hard", "HARD_RESET"),
++        ("git push origin HEAD:refs/heads/main-fix", ""),
++        ("git push origin HEAD:refs/heads/feat/work", ""),
++        ("git reset --soft HEAD", ""),
++    ] {
++        let request = serde_json::json!({
++            "tool_name":"exec_command", "cwd":repo.path(), "tool_input":{"cmd":command}
++        });
++        let out = run_hook_with_input(HookEvent::PreToolUse, home.path(), &request.to_string());
++        if reason.is_empty() {
++            assert_eq!(out.exit_code, 0, "{command}");
++            assert!(out.stdout.is_none());
++        } else {
++            assert_eq!(out.exit_code, 2, "{command}");
++            assert!(out.stderr.unwrap().contains(reason), "{command}");
++        }
++    }
++}
