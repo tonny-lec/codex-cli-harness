@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | 親から Sol に調査や修正を依頼する | [ソース版の導入](sol.md#start)・[登録先の診断](sol.md#registration)・[工程](sol.md#work)・[監視と時間切れ](sol.md#monitor)・[復旧](sol.md#recover)・[案件の再開](sol.md#dashboard) | 連携を選ぶ方法、承認、候補の検査と原本への適用、解除 |
 | Sol 連携の採用を判断する | [設計と検証記録](sol-evaluation.md)・[工程と情報量の比較](sol-evaluation.md#phase7) | 責務分担、比較した方式、実測値、反例と制限 |
+| エージェントの承認条件を検討する | [再設計案](approval.md)・[決定表](approval/decisions.md)・[反例と検証](approval/validation.md) | 現行の規則、再生用の判定器、未適用の改訂差分 |
 | 普段の設定を変えずに試す | [2 件の入力を判定する](../../README.md#sample) | 操作が許可された場合と、拒否された場合の見分け方 |
 | 失敗するテストを直してみる | [検証チュートリアル](tutorial.md) | 未設定・失敗・合格の違いと、ログの見方 |
 | 検査候補を知りたい | [検査の選び方](cli.md#suggest) | Node.js、Rust、Go、Python で候補にする条件 |
