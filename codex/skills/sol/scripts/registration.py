@@ -77,7 +77,7 @@ def read_config(path):
         if key in config:
             value = config[key]
             require(isinstance(value, str) and "\0" not in value and Path(value).is_absolute(), "invalid_config")
-    require(strings(config.get("bins", [])) and all(is_hash(config[k]) for k in ("anchor", "state_id") if k in config),
+    require(strings(config.get("bins", [])) and all(is_hash(config[k]) for k in ("anchor", "state_id", "workspace_sha256") if k in config),
             "invalid_config")
     return config, sha(raw)
 
@@ -104,10 +104,17 @@ def project_identity(root):
     return digest([os.fsencode(root).hex(), st.st_dev, st.st_ino])
 
 
-def registration(root, path):
+def registration(root, path, *, workspace=None, disabling=False):
     """Check local identity before trusting even the program named by a registration."""
     require(path.is_file() and not path.is_symlink(), "not_enabled")
     config, signature = read_config(path)
+    if disabling and "workspace_sha256" in config:
+        # The old profile may have been removed or changed. Never follow its new selection.
+        require(config.get("harness_root") == str(root) and "root" in config, "wrong_project")
+        root = Path(config["root"])
+    else:
+        require(config.get("workspace_sha256") == (workspace.binding if workspace else None)
+                and (not workspace or config.get("harness_root") == str(workspace.base)), "layout_changed")
     require(config.get("root", str(root)) == str(root), "wrong_project")
     require(config["project_id"] == project_identity(root), "wrong_project")
     require("codex_home" not in config or config["codex_home"] == str(policy_home()), "home_changed")

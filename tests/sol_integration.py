@@ -56,6 +56,7 @@ kind = Path(args[args.index("--output-schema")+1]).name.split(".")[0]
 assert mode == ("workspace-write" if kind == "response" else "read-only")
 prompt = sys.stdin.read()
 assert "independent.py" not in prompt and not Path("independent.py").exists()
+assert "OUTER_CONTEXT_SENTINEL" not in prompt and not Path("docs/spec.md").exists()
 if kind in ("response","review"):
     assert "FALSE_LEAD" not in prompt
 if kind == "review":
@@ -1826,6 +1827,68 @@ sys.exit(p.returncode)
             self.call("status", cid, cwd=location, expect=1)
         self.assertEqual(self.call("list")["data"]["cases"][0]["case_id"], cid)
         self.assertFalse((self.tools / "calls").exists())
+
+    def test_product_only_checkout_and_outer_verification(self):
+        outer = self.repo
+        product = outer / "製品 app"
+        env = dict(HOME=str(self.home), PATH=self.env["PATH"], TMPDIR=tempfile.gettempdir())
+        for directory in (outer, product):
+            subprocess.run(["git", "init", "-q", "-b", "codex/demo", directory], env=env, check=True, timeout=10)
+        (outer / "amount.py").rename(product / "amount.py")
+        (outer / "docs").mkdir()
+        spec = outer / "docs/spec.md"
+        spec.write_text("OUTER_CONTEXT_SENTINEL\n")
+        (outer / "AGENTS.md").write_text("OUTER_CONTEXT_SENTINEL\n")
+        scaffold = BRIDGE.parents[2] / "project-init/scripts/scaffold.sh"
+        subprocess.run(["bash", scaffold, "--nested", "--profile", "legacy", outer, product],
+                       env=env, check=True, capture_output=True, timeout=10)
+        for name in ("check.py", "independent.py"):
+            (outer / name).rename(outer / "harness-tests" / name)
+        # Two possible entry points. Only the outer legacy script should run.
+        self.verify.write_text("#!/bin/sh\nexit 91\n")
+        verify = outer / "verify.sh"
+        verify.write_text('#!/bin/sh\nset -eu\ntest "$1" = --full\ntest -f docs/spec.md\n'
+                          'export PYTHONPATH="$PWD/製品 app"\npython3 -B harness-tests/check.py zero\n'
+                          'python3 -B harness-tests/check.py normal\npython3 -B harness-tests/independent.py\n')
+        self.call("enable", "--bin", SOL)
+        self.call("create", "--goal", "確認", "--read", "../docs/spec.md", expect=2)
+        case = self.call("create", "--goal", "確認", "--read", "amount.py")
+        self.cid = case["case_id"]
+        self.rev = case["revision"]
+        self.assertEqual(self.call("show", self.cid)["data"]["files"], ["amount.py"])
+        task = dict(TASK, include=["amount.py"], checks=[
+            dict(TASK["checks"][0], argv=["python3", "-B", "-c",
+                 "from amount import amount\nassert amount(0) == 0, 'ZERO_BAD'\nprint('ZERO_OK')"], match="contains"),
+            dict(TASK["checks"][1], argv=["python3", "-B", "-c",
+                 "from amount import amount\nassert amount(None) == 8\nprint('DEFAULT_OK')"]),
+        ])
+        self.plan(task)
+        self.rid = self.effect("run", "--plan", self.pid)["run_id"]
+        self.effect("review", "--run", self.rid)
+        args = self.apply_args()
+        preview = self.call(*args, expect=3)
+        target = preview["approval"]["target"]
+        self.assertEqual(target["command"], ["verify.sh", "--full"])
+        self.assertEqual(target["project_rel"], product.name)
+        self.assertEqual((product / "amount.py").read_text(), SOURCE)
+        verify.write_text(verify.read_text() + "# new revision\n")
+        stale = self.call(*args, "--approval", "-", body=self.consent(preview), expect=4)
+        self.assertEqual(stale["error"]["code"], "approval_mismatch")
+        self.assertEqual((product / "amount.py").read_text(), SOURCE)
+        prior = self.consent(self.call(*args, expect=3))
+        check = outer / "harness-tests/check.py"
+        check.write_text(check.read_text() + "# updated external check\n")
+        stale = self.call(*args, "--approval", "-", body=prior, expect=4)
+        self.assertEqual(stale["error"]["code"], "approval_mismatch")
+        self.assertEqual((product / "amount.py").read_text(), SOURCE)
+        approved = self.consent(self.call(*args, expect=3))
+        done = self.call(*args, "--approval", "-", body=approved)
+        self.assertEqual(done["project"]["status"], "passed")
+        self.assertEqual(self.call("resume", self.cid, "--json")["project"]["status"], "passed")
+        self.assertEqual((product / "amount.py").read_text(), FIX)
+        self.assertEqual({p.name for p in product.iterdir()}, {".git", "amount.py"})
+        self.assertFalse((outer / "amount.py").exists())
+        self.assertEqual(spec.read_text(), "OUTER_CONTEXT_SENTINEL\n")
 
     def test_case_cannot_accept_another_cases_verified_run(self):
         a = self.candidate()

@@ -106,16 +106,17 @@ enabled = false
         assert process.returncode == expect, (Path(args[0]).name, process.returncode)
         return process.stdout
 
-    def measure(label, worker=False):
+    def measure(label, worker=False, explicit=False):
         flags = dict(SOL_ROLE="worker", SOL_DEPTH="1", SOL_PARENT_RUN_ID="op-test") if worker else {}
         before = len(server.observed)
+        prompt = "$harness:sol USER_INPUT_SENTINEL" if explicit else "USER_INPUT_SENTINEL"
         reply = run("codex", "exec", "--skip-git-repo-check", "--ephemeral", "--json", "-s", "read-only", "-",
-                    flags=flags, data="USER_INPUT_SENTINEL")
+                    flags=flags, data=prompt)
         assert "FIXED_REPLY" in reply and len(server.observed) == before + 1
         size, found = server.observed[-1]
         expected = {"GLOBAL_SENTINEL", "PROJECT_SENTINEL", "USER_INPUT_SENTINEL"}
-        if label != "before":
-            expected.add("harness:sol")
+        if explicit:
+            expected.update({"harness:sol", "# Sol parent"})
         assert found == expected, (label, found)
         print(label, "request bytes", size, "markers", sorted(found))
 
@@ -128,6 +129,8 @@ enabled = false
     run(sys.executable, "-IB", bridge, "enable", "--bin", sol)
     run(sys.executable, "-IB", bridge, "create", "--goal", "SAVED_CASE_SENTINEL")
     measure("untrusted")
+    measure("explicit", explicit=True)
+    measure("ordinary-after-explicit")
     measure("untrusted-worker", worker=True)
     # Go through the actual Sol -> Codex process boundary, without an account or a
     # remote model. Sol v1 must refuse a custom provider, even after a reply.
@@ -138,13 +141,13 @@ enabled = false
     cmd = [*cli, "study", case["case_id"], "--revision", str(case["revision"]), "--request-id", "fixture",
            "--question", "CHILD_INPUT_SENTINEL", "--model-timeout", "15"]
     preview = json.loads(run(*cmd, expect=3))
-    assert preview["error"]["code"] == "approval_required" and len(server.observed) == 3
+    assert preview["error"]["code"] == "approval_required" and len(server.observed) == 5
     approval = dict(actor="human", reference="fixture-only", digest=preview["approval"]["digest"])
     result = json.loads(run(*cmd, "--approval", "-", data=json.dumps(approval), expect=1))
-    assert len(server.observed) == 4
+    assert len(server.observed) == 6
     size, found = server.observed[-1]
     print("sol-child", "request bytes", size, "markers", sorted(found), "result", result["error"]["code"])
-    assert found == {"GLOBAL_SENTINEL", "PROJECT_SENTINEL", "CHILD_INPUT_SENTINEL", "harness:sol"}
+    assert found == {"GLOBAL_SENTINEL", "PROJECT_SENTINEL", "CHILD_INPUT_SENTINEL"}
     assert result["operation"]["status"] == "failed" and result["operation"]["reason"] == "cli"
     view = json.loads(run(*cli, "resume", case["case_id"], "--json"))
     assert view["operation"]["status"] == "failed" and not view["details"]["artifact_available"]
@@ -153,12 +156,13 @@ enabled = false
     # the deterministic local editing program defined by the integration test.
     subprocess.run([sys.executable, "-IB", ROOT / "tests/sol_integration.py", "--sol", sol, "--bridge", bridge,
                     "Workflow.test_full_flow_replay_and_project_check",
+                    "Workflow.test_product_only_checkout_and_outer_verification",
                     "Workflow.test_repeat_without_findings_stops_live_worker_before_recovery",
                     "Workflow.test_work_is_bound_to_evidence_and_final_tree",
                     "Workflow.test_parallel_disjoint_cases_only_and_recover_just_one",
                     "Workflow.test_reflect_mixed_cases_and_replay_without_writes"],
                    cwd=repo, env=env, timeout=180, check=True)
-    assert len(server.observed) == 4
+    assert len(server.observed) == 6
     measure_tools(server, run, bridge)
     run(sys.executable, "-IB", bridge, "disable")
     run("codex", "plugin", "remove", "harness@harness-local")
@@ -179,7 +183,7 @@ if __name__ == "__main__":
         srv.observed = []
         srv.markers = {"GLOBAL_SENTINEL", "PROJECT_SENTINEL", "USER_INPUT_SENTINEL",
                        "CHILD_INPUT_SENTINEL", "UNSELECTED_SENTINEL",
-                       "harness:sol", "Sol parent mode", "SAVED_CASE_SENTINEL"}
+                       "harness:sol", "# Sol parent", "Sol parent mode", "SAVED_CASE_SENTINEL"}
         thread = threading.Thread(target=srv.serve_forever, daemon=True)
         thread.start()
         try:

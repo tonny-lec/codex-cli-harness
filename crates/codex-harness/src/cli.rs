@@ -26,6 +26,8 @@ pub enum Command {
     Status,
     /// 現在のプロジェクトの検証候補を実行せずに表示する
     Suggest,
+    /// 起動場所から開発先と検証スクリプトへの相対パスを JSON で表示する
+    ProjectLayout,
     /// Run a Codex lifecycle hook (reads JSON from stdin)
     Hook(HookArgs),
     /// Manage isolated Git worktrees for parallel Codex sessions

@@ -27,8 +27,8 @@ def writable(directory, code):
         raise Stop(code) from exc
 
 
-def configured(root, path, stack, *, read_only=False):
-    config, signature = registration(root, path)
+def configured(root, path, stack, *, read_only=False, workspace=None):
+    config, signature = registration(root, path, workspace=workspace)
     state = Path(config["state"])
     if not read_only:
         require(path.stat().st_mode & 0o200 and os.access(path, os.R_OK | os.W_OK), "registration_read_only")
@@ -37,13 +37,16 @@ def configured(root, path, stack, *, read_only=False):
                     "storage_error")
     bounds = limits(config.get("limits", {}))
     client = Client(config["binary"], root, state, config["project_id"], config["timeout"],
-                    probes=None if read_only else stack, config=config)
+                    probes=None if read_only else stack, config=config, workspace=workspace)
     client.registration = signature
     client.limits = bounds
     return client
 
 
-def select_harness(config, opts, enabled):
+def select_harness(config, opts, enabled, workspace):
+    if workspace:
+        config["workspace_sha256"] = workspace.binding
+        config["harness_root"] = str(workspace.base)
     if "harness-root" in opts:
         outer = Path(opts["harness-root"])
         require(outer.is_absolute(), "invalid_harness_root", 2)
@@ -54,7 +57,10 @@ def select_harness(config, opts, enabled):
 def full_check(root, config, client=None):
     try:
         return inspect_verification(root, config, client=client)[3]
-    except (OSError, Stop):
+    except (OSError, Stop) as exc:
+        if ("workspace_sha256" in config and isinstance(exc, Stop)
+                and exc.output["error"]["code"] == "full_check_required"):
+            return "unavailable"
         if "harness_root" in config:
             raise
         return "unavailable"
@@ -76,17 +82,17 @@ def report(runtime, **details):
     return dict(runtime=runtime, **details)
 
 
-def local_report(root, path, opts):
+def local_report(root, path, opts, workspace=None):
     """No Client here: even constructing one invokes the guard and Sol."""
     enabled = path.exists()
     if enabled:
-        config = registration(root, path)[0]
+        config = registration(root, path, workspace=workspace)[0]
         limits(config.get("limits", {}))
         state = Path(config["state"])
     else:
         state = state_location(root)
         config = {}
-    select_harness(config, opts, enabled)
+    select_harness(config, opts, enabled, workspace)
     runtime = dict(installation="plugin" if PLUGIN else "global", registration_source=source(),
                    registration="matched" if enabled else "missing", registration_bound="anchor" in config,
                    full_check=full_check(root, config), git="untested", codex="untested",
@@ -149,14 +155,14 @@ def publish(path, config):
             raise Stop("already_configured") from exc
 
 
-def setup(action, opts, root, path, stack):
+def setup(action, opts, root, path, stack, workspace=None):
     enabled = path.exists()
     require(not path.is_symlink(), "unsafe_config")
     if action == "disable":
         if enabled:
             require(path.is_file(), "unsafe_config")
             if source() == "explicit":
-                registration(root, path)
+                registration(root, path, disabling=True)
             with lease(path, action):
                 path.unlink()
         return {"enabled": False}
@@ -167,7 +173,7 @@ def setup(action, opts, root, path, stack):
         require(same or action == "doctor", "already_configured")
         enabled = same
     if enabled:
-        client = configured(root, path, stack)
+        client = configured(root, path, stack, workspace=workspace)
         if action == "enable":
             for name, value in opts.items():
                 if name not in ("bin", "harness-root"):
@@ -180,10 +186,10 @@ def setup(action, opts, root, path, stack):
         state = state_location(root)
         timeout = int(opts.get("timeout", "900"))
         require(1 <= timeout <= 3600, "invalid_config", 2)
-        client = Client(Path(binary).resolve(), root, state, timeout=timeout, probes=stack)
+        client = Client(Path(binary).resolve(), root, state, timeout=timeout, probes=stack, workspace=workspace)
         client.limits = limits({k.removesuffix("-limit"): int(v) for k, v in opts.items()
                                 if k not in ("bin", "timeout", "sandbox", "harness-root")})
-    select_harness(client.config, opts, enabled)
+    select_harness(client.config, opts, enabled, workspace)
     prepare = action == "enable" and not enabled
     runtime = diagnose(client, path, prepare=prepare, sandbox=opts.get("sandbox", False))
     doc = client.readable_cases(100)
@@ -199,8 +205,9 @@ def setup(action, opts, root, path, stack):
                       anchor=binding(client.state, identity, create=True))
         if source() == "explicit":
             config["codex_home"] = str(policy_home())
-        if "harness_root" in client.config:
-            config["harness_root"] = client.config["harness_root"]
+        for key in ("harness_root", "workspace_sha256"):
+            if key in client.config:
+                config[key] = client.config[key]
         if "SOL_TMPDIR" in os.environ:
             config["scratch"] = client.env["SOL_TMPDIR"]
         if runtime["sol_probe"] == "ok":

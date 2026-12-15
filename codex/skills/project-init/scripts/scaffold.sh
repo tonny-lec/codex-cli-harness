@@ -20,6 +20,8 @@ while [ $# -gt 0 ]; do
     --profile=*) PROFILE="${1#*=}" ;;
     -h|--help)
       echo "Usage: $0 [--nested] [--profile standard|legacy] <target-or-harness-dir> [dev-repo-dir]"
+      echo "From an outer workspace: $0 --nested . ./project"
+      echo "Keep docs, instructions and verification in the outer directory. The checkout is left untouched."
       exit 0
       ;;
     -*) echo "Unknown option: $1" >&2; exit 2 ;;
@@ -33,7 +35,16 @@ if [ "$PROFILE" != "standard" ] && [ "$PROFILE" != "legacy" ]; then
   exit 2
 fi
 
-if [ "${#POSITIONAL[@]}" -gt 2 ] || { [ "$NESTED" -eq 0 ] && [ "$PROFILE" = standard ] && [ "${#POSITIONAL[@]}" -gt 1 ]; }; then
+if [ "$PROFILE" = legacy ]; then
+  NESTED=1
+  script=verify.sh
+  harness_dir=harness-tests
+else
+  script=.codex/verify.sh
+  harness_dir=.codex
+fi
+
+if [ "${#POSITIONAL[@]}" -gt 2 ] || { [ "$NESTED" -eq 0 ] && [ "${#POSITIONAL[@]}" -gt 1 ]; }; then
   echo "Error: pass one target or use --nested with a harness root and development repository." >&2
   exit 2
 fi
@@ -55,6 +66,19 @@ copy_if_missing() {
     else
       cp "$src" "$dst"
     fi
+    if [ "$dst" = "$TARGET_ABS/AGENTS.md" ] && [ "$NESTED" -eq 1 ]; then
+      cat >> "$dst" <<'GUIDE'
+
+## Workspace layout
+
+- Start Codex here. Read `project_rel` in `.codex-harness-profile` as a path relative to this directory. Run product Git commands in that checkout.
+- Keep AI tools, instructions, verification scripts and context documents here. Consult relevant files under `docs/` when present. Do not copy them into the product checkout or automatically share them with a worker.
+- Run verification here. Configure the script to target the selected checkout explicitly.
+GUIDE
+      if [ "$PROFILE" = legacy ]; then
+        echo '- Put additional tests in `harness-tests/` here. Keep new README files outside the product checkout.' >> "$dst"
+      fi
+    fi
     if [ "${dst##*/}" = "verify.sh" ]; then chmod +x "$dst"; fi
     echo "[create] $dst"
   fi
@@ -64,22 +88,24 @@ TARGET_DIR="${POSITIONAL[0]:-.}"
 mkdir -p "$TARGET_DIR"
 TARGET_ABS="$(cd "$TARGET_DIR" && pwd -P)"
 
-if [ "$PROFILE" = "standard" ]; then
-  for dir in .codex .codex/skills .codex/skills/verify-app; do
+if [ -L "$TARGET_ABS/$harness_dir" ] || { [ -e "$TARGET_ABS/$harness_dir" ] && [ ! -d "$TARGET_ABS/$harness_dir" ]; }; then
+  echo "Error: expected a real directory at $harness_dir." >&2
+  exit 2
+fi
+if [ "$NESTED" -eq 0 ]; then
+  for dir in .codex/skills .codex/skills/verify-app; do
     if [ -L "$TARGET_ABS/$dir" ]; then
       echo "Error: refusing to scaffold through a symlink at $dir." >&2
       exit 2
     fi
-    if [ "$NESTED" -eq 1 ]; then break; fi
   done
 fi
-if [ "$PROFILE" = legacy ]; then script=verify.sh; else script=.codex/verify.sh; fi
 if [ -L "$TARGET_ABS/$script" ]; then
   echo "Error: verification script is a symlink. Inspect $script." >&2
   exit 2
 fi
 MARKER="$TARGET_ABS/.codex-harness-profile"
-if [ "$NESTED" -eq 1 ] || [ "$PROFILE" = "legacy" ]; then
+if [ "$NESTED" -eq 1 ]; then
   DEV_DIR="${POSITIONAL[1]:-}"
   if [ -z "$DEV_DIR" ]; then
     for child in "$TARGET_ABS"/*/; do
@@ -105,6 +131,10 @@ if [ "$NESTED" -eq 1 ] || [ "$PROFILE" = "legacy" ]; then
   fi
   if [ "$TARGET_ABS" = "$DEV_ABS" ] || [[ "$TARGET_ABS" == "$DEV_ABS/"* ]]; then
     echo "Error: harness root '$TARGET_ABS' must be outside dev repo '$DEV_ABS'." >&2
+    exit 2
+  fi
+  if [[ "$DEV_ABS" -ef "$TARGET_ABS/$harness_dir" ]]; then
+    echo "Error: $harness_dir is reserved for the outer harness. Choose another layout." >&2
     exit 2
   fi
 

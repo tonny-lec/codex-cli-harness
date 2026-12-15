@@ -18,8 +18,8 @@ if [ ! -x "$binary" ]; then
   echo "実行ファイルがありません。配布版と CPU を確認してください。" >&2
   exit 2
 fi
-if [ "$#" -eq 1 ] && [ "$1" = suggest ]; then
-  PATH="$caller_path" exec "$binary" suggest
+if [ "$#" -eq 1 ] && { [ "$1" = suggest ] || [ "$1" = project-layout ]; }; then
+  PATH="$caller_path" exec "$binary" "$1"
 fi
 
 # Keep plugin data separate from the full configuration and survive plugin upgrades.

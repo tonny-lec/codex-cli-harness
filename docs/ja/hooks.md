@@ -44,7 +44,7 @@
 
 `PreToolUse` と `PostToolUse` の `matcher = .*` は対象のツール名すべてに一致します。実際に呼ばれる範囲は Codex の対応状況によります。1 回の依頼でツール処理は 0 回から複数回、承認は必要時だけです。 [公式のフック仕様](https://developers.openai.com/codex/hooks/)
 
-**原文**　[`hooks.json`](../../codex/hooks.json) · [`cli.rs L52`](../../crates/codex-harness/src/cli.rs#L52) · [`mod.rs L79`](../../crates/codex-harness/src/hooks/mod.rs#L79)
+**原文**　[`hooks.json`](../../codex/hooks.json) · [`cli.rs L54`](../../crates/codex-harness/src/cli.rs#L54) · [`mod.rs L79`](../../crates/codex-harness/src/hooks/mod.rs#L79)
 
 **関連**　[この条件なら、検査は動く？](stop.md#try-stop) · [承認を求める通知の意味](#notify)
 
@@ -120,16 +120,16 @@
 
 ## 会話の開始と終了
 
-`SessionStart` は検査入口の有無を確認します。ソース版では、[Sol を明示的に有効化した場所](sol.md#modes)の親に限り、委譲方針を追加します。フックから Sol を起動したり、子の保護を解除したりしません。ファイルの存在、内容の設定、実際の合格はそれぞれ別です。
+`SessionStart` は検査入口の有無を確認します。[Sol を登録した場所](sol.md#modes)でも、親への委譲指示を追加しません。フックから Sol を起動したり、子の保護を解除したりしません。ファイルの存在、内容の設定、実際の合格はそれぞれ別です。
 
 | 項目 | どう読むか |
 | --- | --- |
-| 開始時 [L94](../../crates/codex-harness/src/hooks/session.rs#L94) | Git の位置、名前、ブランチ、別の作業ツリーかを調べる。検証先も解決し、セッション用の状態を新しく作る。保存に失敗すると警告。 |
-| `VERIFY_CONTRACT_FOUND` [L115](../../crates/codex-harness/src/hooks/session.rs#L115) | 検査ファイルが存在する。中身がひな型であっても、ここでは存在すると数える。 |
-| `NO_VERIFY_CONTRACT` [L116](../../crates/codex-harness/src/hooks/session.rs#L116) | 対象はあるが入口が見つからない。実際の試験コマンドがどこにあるかは別に調べる。 |
-| `NOT_A_GIT_REPO` [L114](../../crates/codex-harness/src/hooks/session.rs#L114) | 検証対象として認識できる Git がない。単独の資料作成などでも起きる。 |
-| 対象のエラー [L107](../../crates/codex-harness/src/hooks/session.rs#L107) | `INVALID_VERIFY_TARGET` または `GIT_STATUS_FAILED` なら警告。開始の決定は `allow`。この時点では検査を実行しない。 |
-| 終了時 [L155](../../crates/codex-harness/src/hooks/session.rs#L155) | `SessionEnd` で該当するセッション状態の削除を試み、終了を記録する。過去のイベント記録は残る。 |
+| 開始時 [L98](../../crates/codex-harness/src/hooks/session.rs#L98) | Git の位置、名前、ブランチ、別の作業ツリーかを調べる。検証先も解決し、セッション用の状態を新しく作る。保存に失敗すると警告。 |
+| `VERIFY_CONTRACT_FOUND` [L119](../../crates/codex-harness/src/hooks/session.rs#L119) | 検査ファイルが存在する。中身がひな型であっても、ここでは存在すると数える。 |
+| `NO_VERIFY_CONTRACT` [L120](../../crates/codex-harness/src/hooks/session.rs#L120) | 対象はあるが入口が見つからない。実際の試験コマンドがどこにあるかは別に調べる。 |
+| `NOT_A_GIT_REPO` [L118](../../crates/codex-harness/src/hooks/session.rs#L118) | 検証対象として認識できる Git がない。単独の資料作成などでも起きる。 |
+| 対象のエラー [L111](../../crates/codex-harness/src/hooks/session.rs#L111) | `INVALID_VERIFY_TARGET` または `GIT_STATUS_FAILED` なら警告。開始の決定は `allow`。この時点では検査を実行しない。 |
+| 終了時 [L143](../../crates/codex-harness/src/hooks/session.rs#L143) | `SessionEnd` で該当するセッション状態の削除を試み、終了を記録する。過去のイベント記録は残る。 |
 
 `Stop` は応答の区切り、`SessionEnd` はセッションの終了。質問を続ける間は、同じセッションで複数の Stop が起こりえます。
 

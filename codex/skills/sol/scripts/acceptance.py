@@ -8,7 +8,7 @@ import shutil
 import stat
 import tempfile
 
-from protocol import Stop, count, digest, execute, ident, is_hash, regular, require, search_path, sha, strings
+from protocol import Stop, Workspace, count, digest, execute, ident, is_hash, regular, require, search_path, sha, strings
 
 VERIFY = ".codex/verify.sh"
 EMPTY_CHECKS = {
@@ -144,42 +144,47 @@ def outer_available(raw, root, config, client):
     return bool(shell and not Path(shell).resolve().is_relative_to(root))
 
 
+def metadata(info):
+    return [info.st_mode, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def outer_tests(folder):
+    """Bind the legacy test tree without reading or exporting its contents."""
+    try:
+        info = folder.lstat()
+    except FileNotFoundError:
+        return None
+    require(stat.S_ISDIR(info.st_mode), "unsafe_checks", 4)
+    entries = {".": metadata(info)}
+
+    def fail(error):
+        raise error
+
+    for parent, dirs, files in os.walk(folder, onerror=fail):
+        require(len(entries) + len(dirs) + len(files) <= 50000, "snapshot_limit", 4)
+        for name in dirs + files:
+            path = Path(parent) / name
+            info = path.lstat()
+            require(name != ".git" and (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)),
+                    "unsafe_checks", 4)
+            entries[str(path.relative_to(folder))] = metadata(info)
+    return digest(entries)
+
+
 def inspect_verification(root, config, *, client=None):
     """No ancestor search. With no client, inspect files only and leave the Git root unverified."""
-    base, name, marker = root, VERIFY, None
+    base, name, layout = root, VERIFY, None
     if "harness_root" in config:
         base = Path(config["harness_root"])
-        code = "invalid_harness_root"
-        require(base.is_absolute() and base.is_dir() and base.resolve() == base
-                and not base.is_relative_to(root), code, 4)
-        definition = base / ".codex-harness-profile"
-        require(definition.is_file() and not definition.is_symlink(), code, 4)
-        marker = regular(definition, 4096, code)
-        fields = {}
-        for line in marker.decode().splitlines():
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            key, sep, value = line.partition("=")
-            key = key.strip()
-            require(sep and key in ("profile", "project_rel") and key not in fields, code, 4)
-            fields[key] = value.strip()
-        profile = fields.get("profile", "standard")
-        require(profile in ("standard", "legacy") and fields.get("project_rel"), code, 4)
-        relative = Path(fields["project_rel"])
-        require(not relative.is_absolute(), code, 4)
-        mapped = base
-        for part in relative.parts:
-            if part == "..":
-                require(base.is_relative_to(mapped) and mapped.parent != mapped, code, 4)
-                mapped = mapped.parent
-            else:
-                mapped /= part
-        require(mapped == root and (mapped / ".git").exists(), code, 4)
+        layout = Workspace.read(base, required=True)
+        require(layout.root == root and (not base.is_relative_to(root) or "workspace_sha256" in config),
+                "invalid_harness_root", 4)
+        if "workspace_sha256" in config:
+            require(layout.binding == config["workspace_sha256"], "layout_changed", 4)
         if client is not None:
-            top = git(client, mapped, "rev-parse", "--show-toplevel")
-            require(top.removesuffix(b"\n") == os.fsencode(mapped), code, 4)
-        name = "verify.sh" if profile == "legacy" else VERIFY
+            top = git(client, root, "rev-parse", "--show-toplevel")
+            require(top.removesuffix(b"\n") == os.fsencode(root), "invalid_harness_root", 4)
+        name = layout.verify
     script = base / name
     require(script.is_file() and os.access(script, os.X_OK) and script.resolve() == script,
             "full_check_required", 4)
@@ -187,9 +192,12 @@ def inspect_verification(root, config, *, client=None):
     body = sha(raw)
     require(body not in EMPTY_CHECKS, "full_check_required", 4)
     binding = dict(command=[name, "--full"], script_sha256=body)
-    if marker is not None:
-        meta = base.stat()
-        binding["harness_sha256"] = digest([str(base), meta.st_dev, meta.st_ino, sha(marker)])
+    if layout:
+        binding["harness_sha256"] = layout.binding
+        if "workspace_sha256" in config:
+            binding["project_rel"] = layout.project_rel
+            if name == "verify.sh":
+                binding["tests_sha256"] = outer_tests(base / "harness-tests")
         mode = "outer" if outer_available(raw, root, config, client) else "unconfirmed"
     else:
         mode = "project"
@@ -251,7 +259,7 @@ def file_state(root, paths, content=()):
         except FileNotFoundError:
             files[name] = None
             continue
-        files[name] = [info.st_mode, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+        files[name] = metadata(info)
         if name == VERIFY or name in content:
             files[name].append(sha(regular(path, 4194304)))
     return files

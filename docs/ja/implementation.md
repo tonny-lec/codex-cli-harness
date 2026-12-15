@@ -33,9 +33,9 @@
 | --- | --- |
 | `main.rs`<br>`main` [L9](../../crates/codex-harness/src/main.rs#L9) | 引数を読み、各コマンドに振り分け、フックの異常を捕捉して終了値を返す。 |
 | `lib.rs`<br>`resolve_codex_home` [L65](../../crates/codex-harness/src/lib.rs#L65) | 指定引数、環境変数、標準の場所の順で設定ルートを決める。 |
-| `cli.rs`<br>`as_str` [L70](../../crates/codex-harness/src/cli.rs#L70) | フックの種類を記録用の正式なイベント名に変換する。 |
-| `session.rs`<br>`handle_start` [L94](../../crates/codex-harness/src/hooks/session.rs#L94) | Git と検査入口を調べ、会話の初期状態を記録する。 |
-| `session.rs`<br>`handle_end` [L155](../../crates/codex-harness/src/hooks/session.rs#L155) | 会話の状態ファイルの削除を試み、終了を記録する。 |
+| `cli.rs`<br>`as_str` [L72](../../crates/codex-harness/src/cli.rs#L72) | フックの種類を記録用の正式なイベント名に変換する。 |
+| `session.rs`<br>`handle_start` [L98](../../crates/codex-harness/src/hooks/session.rs#L98) | Git と検査入口を調べ、会話の初期状態を記録する。 |
+| `session.rs`<br>`handle_end` [L143](../../crates/codex-harness/src/hooks/session.rs#L143) | 会話の状態ファイルの削除を試み、終了を記録する。 |
 | `permission.rs`<br>`handle` [L11](../../crates/codex-harness/src/hooks/permission.rs#L11) | 承認への注意を OS に通知し、その成否を記録する。 |
 | `prompt.rs`<br>`handle` [L16](../../crates/codex-harness/src/hooks/prompt.rs#L16) | 秘密を検出して遮断し、必要なときは質問への応じ方を補足する。 |
 | `prompt.rs`<br>`record_prompt` [L101](../../crates/codex-harness/src/hooks/prompt.rs#L101) | 会話の回数を更新し、過去の回答の有無と合わせて続きか判断する。 |
@@ -43,7 +43,7 @@
 
 **原文**　[`main.rs`](../../crates/codex-harness/src/main.rs) · [`lib.rs`](../../crates/codex-harness/src/lib.rs) · [`cli.rs`](../../crates/codex-harness/src/cli.rs) · [`session.rs`](../../crates/codex-harness/src/hooks/session.rs) · [`permission.rs`](../../crates/codex-harness/src/hooks/permission.rs) · [`prompt.rs`](../../crates/codex-harness/src/hooks/prompt.rs)
 
-**関連**　[ソース版の 11 コマンドを区別する](cli.md#commands) · [最初の依頼と、続きの質問](hooks.md#prompt)
+**関連**　[ソース版の 12 コマンドを区別する](cli.md#commands) · [最初の依頼と、続きの質問](hooks.md#prompt)
 
 [この章の先頭へ](#chapter)
 
@@ -55,20 +55,21 @@
 
 | 定義 | 確認できること |
 | --- | --- |
-| [`sol_worker`](../../crates/codex-harness/src/hooks/session.rs#L11)・[`sol_enabled`](../../crates/codex-harness/src/hooks/session.rs#L23)・[`role`](../../crates/codex-harness/src/hooks/session.rs#L80) | 起動した場所、子の目印、登録の有無から案内と記録の種類を決める。 |
-| [`sol_guard`](../../crates/codex-harness/src/hooks/pre_tool.rs#L141)・[`Client.guard`](../../codex/skills/sol/scripts/protocol.py#L507) | ファイル名、入力と検査コマンドを既存ポリシーに照らす。 |
-| [`dispatch`](../../codex/skills/sol/scripts/bridge.py#L352)・[`setup`](../../codex/skills/sol/scripts/startup.py#L152)・[`effect`](../../codex/skills/sol/scripts/bridge.py#L182) | 操作を選び、設定、承認対象、入力と応答を照合する。 |
-| [`location`](../../codex/skills/sol/scripts/registration.py#L37)・[`registration`](../../codex/skills/sol/scripts/registration.py#L107)・[`local_report`](../../codex/skills/sol/scripts/startup.py#L79) | 指定された登録先とプロジェクト・保存先を照合する。`doctor --read-only` は書き込みも外部コマンドの起動もしない。 |
-| [`outer_dispatch`](../../codex/skills/sol/scripts/acceptance.py#L96)・[`inspect_verification`](../../codex/skills/sol/scripts/acceptance.py#L147) | 外側の検証入口で `--full` を確認できなければ、承認要求と原本の適用を止める。 |
-| [`diagnose`](../../codex/skills/sol/scripts/startup.py#L101)・[`environment`](../../codex/skills/sol/scripts/protocol.py#L252)・[`verification`](../../codex/skills/sol/scripts/acceptance.py#L199) | 保存と排他、起動元の環境、外側の検証先と開発対象の対応を調べる。 |
-| [`temporary`](../../codex/skills/sol/scripts/protocol.py#L207) | 一時領域の候補と拒否理由を照合する。通常の候補が使えないときだけ、確認済みの保存先側で一時ディレクトリを管理する。 |
-| [`Client.call`](../../codex/skills/sol/scripts/protocol.py#L555)・[`admit`](../../codex/skills/sol/scripts/budget.py#L61)・[`lease`](../../codex/skills/sol/scripts/budget.py#L101) | 公開 JSON と終了値、試行枠、同時に実行してよい範囲を確認する。 |
-| [`execute`](../../codex/skills/sol/scripts/protocol.py#L281)・[`Monitor` と `prepare_recovery`](../../codex/skills/sol/scripts/monitor.py) | 進展と親の観測を照合し、同じプロセスの待機期限、反復による停止、復旧の承認対象を扱う。[使い方と制限](sol.md#monitor) |
-| [`screen_review`](../../codex/skills/sol/scripts/acceptance.py#L294)・[`apply`](../../codex/skills/sol/scripts/acceptance.py#L353) | レビューに渡すパッチを点検する。適用時は対象と証拠を照合し、原本の結果を別途記録する。 |
+| [`sol_worker`](../../crates/codex-harness/src/hooks/session.rs#L11)・[`sol_enabled`](../../crates/codex-harness/src/hooks/session.rs#L23)・[`role`](../../crates/codex-harness/src/hooks/session.rs#L84) | 起動場所、子の目印、登録状況から記録する役割を決める。会話に委譲指示を加えない。 |
+| [`project_layout`](../../crates/codex-harness/src/hooks/target.rs#L19)・[`Workspace.read`](../../codex/skills/sol/scripts/protocol.py#L125) | 親の目印から開発先と検証入口を選ぶ。外部コマンドを使わない診断と、Git を含む確認を分ける。 |
+| [`sol_guard`](../../crates/codex-harness/src/hooks/pre_tool.rs#L141)・[`Client.guard`](../../codex/skills/sol/scripts/protocol.py#L568) | ファイル名、入力と検査コマンドを既存ポリシーに照らす。 |
+| [`dispatch`](../../codex/skills/sol/scripts/bridge.py#L352)・[`setup`](../../codex/skills/sol/scripts/startup.py#L158)・[`effect`](../../codex/skills/sol/scripts/bridge.py#L182) | 操作を選び、設定、承認対象、入力と応答を照合する。 |
+| [`location`](../../codex/skills/sol/scripts/registration.py#L37)・[`registration`](../../codex/skills/sol/scripts/registration.py#L107)・[`local_report`](../../codex/skills/sol/scripts/startup.py#L85) | 指定された登録先とプロジェクト・保存先を照合する。`doctor --read-only` は書き込みも外部コマンドの起動もしない。 |
+| [`outer_dispatch`](../../codex/skills/sol/scripts/acceptance.py#L96)・[`inspect_verification`](../../codex/skills/sol/scripts/acceptance.py#L174) | 外側の検証入口で `--full` を確認できなければ、承認要求と原本の適用を止める。 |
+| [`diagnose`](../../codex/skills/sol/scripts/startup.py#L107)・[`environment`](../../codex/skills/sol/scripts/protocol.py#L311)・[`verification`](../../codex/skills/sol/scripts/acceptance.py#L207) | 保存と排他、起動元の環境、外側の検証先と開発対象の対応を調べる。 |
+| [`temporary`](../../codex/skills/sol/scripts/protocol.py#L266) | 一時領域の候補と拒否理由を照合する。通常の候補が使えないときだけ、確認済みの保存先側で一時ディレクトリを管理する。 |
+| [`Client.call`](../../codex/skills/sol/scripts/protocol.py#L616)・[`admit`](../../codex/skills/sol/scripts/budget.py#L61)・[`lease`](../../codex/skills/sol/scripts/budget.py#L101) | 公開 JSON と終了値、試行枠、同時に実行してよい範囲を確認する。 |
+| [`execute`](../../codex/skills/sol/scripts/protocol.py#L340)・[`Monitor` と `prepare_recovery`](../../codex/skills/sol/scripts/monitor.py) | 進展と親の観測を照合し、同じプロセスの待機期限、反復による停止、復旧の承認対象を扱う。[使い方と制限](sol.md#monitor) |
+| [`screen_review`](../../codex/skills/sol/scripts/acceptance.py#L302)・[`apply`](../../codex/skills/sol/scripts/acceptance.py#L361) | レビューに渡すパッチを点検する。適用時は対象と証拠を照合し、原本の結果を別途記録する。 |
 | [`dashboard`](../../codex/skills/sol/scripts/dashboard.py#L322)・[`details`](../../codex/skills/sol/scripts/dashboard.py#L175)・[`reflect`](../../codex/skills/sol/scripts/reflection.py#L186) | 進捗、再開時の判断材料、期間内の集計を読み取る。 |
 | [`track`](../../codex/skills/sol/scripts/progress.py#L529)・[`observe`](../../codex/skills/sol/scripts/progress.py#L446)・[`view_work`](../../codex/skills/sol/scripts/progress.py#L587) | 変更した工程だけを登録し、案件ごとの公開情報と適用時の根拠から状態を導く。再開・差分表示では工程表を書き換えない。 |
 | [`recording_disabled`](../../crates/codex-harness/src/telemetry.rs#L82)・[`append_for_role`](../../crates/codex-harness/src/telemetry.rs#L92)・[`report`](../../crates/codex-harness/src/telemetry.rs#L243) | 記録の停止、役割別保存、集計の分母と欠測を扱う。 |
-| [`plugin`](../../scripts/package.py#L49) | 配布に含めるファイルと明示指定した開発用ファイルを選ぶ。 |
+| [`plugin`](../../scripts/package.py#L50) | 配布に含めるファイルと明示指定した開発用ファイルを選ぶ。 |
 
 <a name="fn-install"></a>
 
@@ -114,18 +115,18 @@
 | `contents` [L9](../../crates/codex-harness/src/onboarding/suggest.rs#L9) | 1 MiB までのファイルを読み込む。大きすぎる場合は候補から外す。 |
 | `node_commands` [L24](../../crates/codex-harness/src/onboarding/suggest.rs#L24) | ロックファイルと scripts の名前から候補を作る。処理本文は出力しない。 |
 | `verification_hint` [L50](../../crates/codex-harness/src/onboarding/suggest.rs#L50) | 外側の指定、リンク、未設定のひな型、既存の検査を区別する。 |
-| `print_suggestions` [L77](../../crates/codex-harness/src/onboarding/suggest.rs#L77) | Node.js、Rust、Go、Python の候補を並べ、実行前に確認することを案内する。 |
+| `print_suggestions` [L79](../../crates/codex-harness/src/onboarding/suggest.rs#L79) | Node.js、Rust、Go、Python の候補を並べ、実行前に確認することを案内する。 |
 
 ### 配布ファイルを作る処理
 
 | [`scripts/package.py`](../../scripts/package.py) の関数 | 何をするか |
 | --- | --- |
-| `dump` [L26](../../scripts/package.py#L26) | 日本語をそのまま読める JSON に整える。 |
-| `catalog` [L30](../../scripts/package.py#L30) | 完全なコミット ID を確認して [配布元の一覧](../../.agents/plugins/marketplace.json) を作る。 |
-| `copy` [L41](../../scripts/package.py#L41) | 通常ファイルだけをコピーし、実行するものにだけ実行権を付ける。 |
-| `plugin` [L49](../../scripts/package.py#L49) | フックの呼び出し先を変換し、スキル、ひな型、実行ファイル、ライセンスを集める。 |
-| `archive` [L104](../../scripts/package.py#L104) | OS と CPU 別のアーカイブを作り、SHA-256 とファイル名を出力する。 |
-| `main` [L123](../../scripts/package.py#L123) | 作成対象を選び、配布先の識別名と実行ファイルの組を確認する。 |
+| `dump` [L27](../../scripts/package.py#L27) | 日本語をそのまま読める JSON に整える。 |
+| `catalog` [L31](../../scripts/package.py#L31) | 完全なコミット ID を確認して [配布元の一覧](../../.agents/plugins/marketplace.json) を作る。 |
+| `copy` [L42](../../scripts/package.py#L42) | 通常ファイルだけをコピーし、実行するものにだけ実行権を付ける。 |
+| `plugin` [L50](../../scripts/package.py#L50) | フックの呼び出し先を変換し、スキル、ひな型、実行ファイル、ライセンスを集める。 |
+| `archive` [L105](../../scripts/package.py#L105) | OS と CPU 別のアーカイブを作り、SHA-256 とファイル名を出力する。 |
+| `main` [L124](../../scripts/package.py#L124) | 作成対象を選び、配布先の識別名と実行ファイルの組を確認する。 |
 
 <a name="fn-mod-1"></a>
 
@@ -262,17 +263,17 @@
 
 | 関数・メソッド | 何をするか |
 | --- | --- |
-| `resolve` [L19](../../crates/codex-harness/src/hooks/target.rs#L19) | 検証先を決定し、検査入口がリンクであれば拒否する。 |
-| `discover` [L30](../../crates/codex-harness/src/hooks/target.rs#L30) | 目印、Git ルート、直下の子の順で検証先を探す。 |
-| `from_marker` [L74](../../crates/codex-harness/src/hooks/target.rs#L74) | 配置指定を読み、相対パス・実体・Git の起点を照らし合わせる。 |
-| `nested` [L123](../../crates/codex-harness/src/hooks/target.rs#L123) | 検証対象とスクリプトを置く場所が違うかを返す。 |
-| `script_rel` [L127](../../crates/codex-harness/src/hooks/target.rs#L127) | 標準と legacy のどちらの検査入口を使うか決める。 |
-| `script` [L135](../../crates/codex-harness/src/hooks/target.rs#L135) | ルートと検査の相対パスを結ぶ。 |
-| `status` [L139](../../crates/codex-harness/src/hooks/target.rs#L139) | すべての対象で状態を取得し、どれかで失敗したらエラーを返す。 |
-| `evidence` [L146](../../crates/codex-harness/src/hooks/target.rs#L146) | 対象、版、変更内容、検査自体の照合値を組み立てる。 |
-| `read` [L189](../../crates/codex-harness/src/hooks/target.rs#L189) | 機械向けの Git 状態を解析し、基準の版と変更一覧を作る。 |
-| `id` [L236](../../crates/codex-harness/src/hooks/target.rs#L236) | 内部で照合するため短い 16 進の識別値にする。 |
-| `hash_path` [L242](../../crates/codex-harness/src/hooks/target.rs#L242) | 不在・種類・権限・長さ・通常ファイルの内容やリンク先を照合に加える。 |
+| `resolve` [L36](../../crates/codex-harness/src/hooks/target.rs#L36) | 検証先を決定し、検査入口がリンクであれば拒否する。 |
+| `discover` [L47](../../crates/codex-harness/src/hooks/target.rs#L47) | 目印、Git ルート、直下の子の順で検証先を探す。 |
+| `from_marker` [L93](../../crates/codex-harness/src/hooks/target.rs#L93) | 配置指定を読み、相対パス・実体・Git の起点を照らし合わせる。 |
+| `nested` [L143](../../crates/codex-harness/src/hooks/target.rs#L143) | 検証対象とスクリプトを置く場所が違うかを返す。 |
+| `script_rel` [L147](../../crates/codex-harness/src/hooks/target.rs#L147) | 標準と legacy のどちらの検査入口を使うか決める。 |
+| `script` [L155](../../crates/codex-harness/src/hooks/target.rs#L155) | ルートと検査の相対パスを結ぶ。 |
+| `status` [L159](../../crates/codex-harness/src/hooks/target.rs#L159) | すべての対象で状態を取得し、どれかで失敗したらエラーを返す。 |
+| `evidence` [L166](../../crates/codex-harness/src/hooks/target.rs#L166) | 対象、版、変更内容、検査自体の照合値を組み立てる。 |
+| `read` [L209](../../crates/codex-harness/src/hooks/target.rs#L209) | 機械向けの Git 状態を解析し、基準の版と変更一覧を作る。 |
+| `id` [L256](../../crates/codex-harness/src/hooks/target.rs#L256) | 内部で照合するため短い 16 進の識別値にする。 |
+| `hash_path` [L262](../../crates/codex-harness/src/hooks/target.rs#L262) | 不在・種類・権限・長さ・通常ファイルの内容やリンク先を照合に加える。 |
 
 **原文**　[`target.rs L2`](../../crates/codex-harness/src/hooks/target.rs#L2)
 
@@ -503,7 +504,7 @@
 | `ensure_backup_dir` [L89](../../scripts/install.sh#L89) | 退避が必要になった最初の 1 回だけ保存先を作る。 |
 | `link_item` [L97](../../scripts/install.sh#L97) | 同じ参照を再利用し、異なる既存項目を退避してリンクを作る。 |
 | `resolve_link_abs` [L157](../../scripts/install.sh#L157) | リンクの相対参照を解決し、旧設定を指すか比較できるようにする。 |
-| `copy_if_missing` [L46](../../codex/skills/project-init/scripts/scaffold.sh#L46) | 既存項目を維持し、足りないひな型のコピー、legacy の入口置換、実行権の付与を行う。 |
+| `copy_if_missing` [L57](../../codex/skills/project-init/scripts/scaffold.sh#L57) | 既存項目を維持し、足りないひな型のコピー、legacy の入口置換、実行権の付与を行う。 |
 | `usage` [L4](../../templates/project-codex/.codex/verify.sh#L4) | 配布用の検査に誤った引数が来たとき、使い方を示し終了 2 を返す。 |
 | `unconfigured` [L9](../../templates/project-codex/.codex/verify.sh#L9) | 配布用の検査が未設定であることを伝え、終了 78 を返す。 |
 | `assert_decision` [L26](../../tests/rules_eval.sh#L26) | 実行方針の判定を期待値と比べ、合格数か失敗数に加える。 |

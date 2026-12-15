@@ -98,6 +98,57 @@ fn nested_guide_points_to_the_actual_script_and_reruns_preserve_user_files() {
 }
 
 #[test]
+fn git_managed_workspace_uses_only_the_selected_checkout() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    let dev = root.join("製品 app");
+    for dir in [".", "製品 app", "tools"] {
+        assert!(Command::new("git")
+            .current_dir(root)
+            .args(["init", "-q", "-b", "feat/demo", dir])
+            .status()
+            .unwrap()
+            .success());
+    }
+    fs::create_dir(root.join("docs")).unwrap();
+    fs::write(root.join("docs/spec.md"), "private context").unwrap();
+    fs::write(root.join("Cargo.toml"), "").unwrap();
+    fs::write(dev.join("go.mod"), "module example.com/app\n").unwrap();
+    assert_eq!(scaffold(root, &["--nested", "."]).status.code(), Some(2));
+    let args = ["--nested", ".", "製品 app"];
+    assert!(scaffold(root, &args).status.success());
+    let suggest = || {
+        Command::new(env!("CARGO_BIN_EXE_codex-harness"))
+            .current_dir(root)
+            .arg("suggest")
+            .output()
+            .unwrap()
+    };
+    let result = suggest();
+    let out = String::from_utf8(result.stdout).unwrap();
+    assert!(
+        result.status.success() && out.contains("go test ./..."),
+        "{out}"
+    );
+    assert!(!out.contains("cargo test") && !out.contains("private context"));
+    let guide = fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    assert!(guide.contains(".codex-harness-profile") && guide.contains("docs/"));
+    assert_eq!(
+        fs::read_to_string(root.join("docs/spec.md")).unwrap(),
+        "private context"
+    );
+    assert_eq!(fs::read_dir(&dev).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(root.join("tools")).unwrap().count(), 1);
+
+    fs::write(root.join(".codex-harness-profile"), "project_rel=missing\n").unwrap();
+    let result = suggest();
+    assert!(!result.status.success());
+    assert!(!String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("cargo test"));
+}
+
+#[test]
 fn conflicting_marker_stops_before_writing_other_files() {
     let tmp = TempDir::new().unwrap();
     let root = tmp.path();
@@ -134,6 +185,33 @@ fn symlinked_config_directory_cannot_redirect_scaffolding_into_dev() {
     );
     assert_eq!(fs::read_dir(root.join("dev")).unwrap().count(), 1);
     assert!(!root.join(".codex-harness-profile").exists());
+    std::os::unix::fs::symlink("dev", root.join("harness-tests")).unwrap();
+    assert_eq!(
+        scaffold(root, &["--nested", "--profile", "legacy", ".", "dev"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert!(!root.join(".codex-harness-profile").exists());
+    assert!(!root.join("verify.sh").exists());
+}
+
+#[test]
+fn nested_checkout_cannot_double_as_the_harness_directory() {
+    for (profile, dev) in [("standard", ".codex"), ("legacy", "harness-tests")] {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        assert!(Command::new("git")
+            .current_dir(root)
+            .args(["init", "-q", "-b", "feat/dev", dev])
+            .status()
+            .unwrap()
+            .success());
+        let result = scaffold(root, &["--nested", "--profile", profile, ".", dev]);
+        assert_eq!(result.status.code(), Some(2));
+        assert_eq!(fs::read_dir(root.join(dev)).unwrap().count(), 1);
+        assert!(!root.join(".codex-harness-profile").exists());
+    }
 }
 
 #[test]
