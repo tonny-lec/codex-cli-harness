@@ -137,45 +137,6 @@ fn proc_sub_regex() -> &'static Regex {
     })
 }
 
-/// Reuse the loaded policy without replaying a synthetic Hook or writing a second event.
-pub fn sol_guard(home: &Path) -> i32 {
-    use std::io::Read;
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Input {
-        paths: Vec<String>,
-        text: String,
-        checks: Vec<Vec<String>>,
-    }
-    let mut body = Vec::new();
-    const LIMIT: usize = 8 * 1024 * 1024;
-    let Ok(n) = std::io::stdin()
-        .take(LIMIT as u64 + 1)
-        .read_to_end(&mut body)
-    else {
-        return 2;
-    };
-    let (Ok(policy), Ok(input), Ok(root)) = (
-        Policy::load(home),
-        serde_json::from_slice::<Input>(&body),
-        std::env::current_dir(),
-    ) else {
-        return 2;
-    };
-    let protected = policy.protected_path_matcher();
-    if n > LIMIT
-        || input.paths.iter().any(|p| protected(p))
-        || crate::redact::find_secret_match(&input.text, &policy.secrets.regexes).is_some()
-        || input.checks.iter().any(|args| {
-            args.is_empty() || inspect_command(&args.join(" "), &root, &policy).is_some()
-        })
-    {
-        return 2;
-    }
-    println!("{{\"allowed\":true}}");
-    0
-}
-
 fn inspect_command(cmd: &str, cwd: &Path, policy: &Policy) -> Option<(&'static str, String)> {
     if pipe_to_shell_regex().is_match(cmd) {
         return Some((

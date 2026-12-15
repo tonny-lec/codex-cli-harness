@@ -23,20 +23,10 @@ fn git(repo: &Path, args: &[&str]) {
         .success());
 }
 
-fn guarded(home: &Path, repo: &Path, path: &str, command: &str, hook: bool) -> i32 {
-    let (args, body) = if hook {
-        (
-            vec!["hook", "pre-tool-use"],
-            json!({"cwd":repo, "tool_name":"Bash", "tool_input":{"command":command}}),
-        )
-    } else {
-        (
-            vec!["sol-guard"],
-            json!({"paths":[], "text":"", "checks":[command.split_whitespace().collect::<Vec<_>>()]}),
-        )
-    };
+fn guarded(home: &Path, repo: &Path, path: &str, command: &str) -> i32 {
+    let body = json!({"cwd":repo, "tool_name":"Bash", "tool_input":{"command":command}});
     let mut child = Command::new(env!("CARGO_BIN_EXE_codex-harness"))
-        .args(args)
+        .args(["hook", "pre-tool-use"])
         .current_dir(repo)
         .envs([("CODEX_HOME", home.as_os_str()), ("PATH", path.as_ref())])
         .stdin(Stdio::piped())
@@ -54,7 +44,7 @@ fn guarded(home: &Path, repo: &Path, path: &str, command: &str, hook: bool) -> i
 }
 
 #[test]
-fn require_a_confirmed_local_branch_for_both_entry_points() {
+fn require_a_confirmed_local_branch_for_commits() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
     policy(home);
@@ -62,15 +52,13 @@ fn require_a_confirmed_local_branch_for_both_entry_points() {
     fs::create_dir(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "fix/demo"]);
     let path = std::env::var("PATH").unwrap();
-    for hook in [true, false] {
-        let guard = |path: &str, command| guarded(home, &repo, path, command, hook);
-        assert_eq!(guard(&path, "git commit -m example"), 0);
-        assert_eq!(guard("", "git status"), 0);
-        assert_eq!(guard("", "git commit -m example"), 2);
-        assert_eq!(guard(&path, "git --git-dir=elsewhere commit"), 2);
-        assert_eq!(guard(&path, "env GIT_DIR=elsewhere git commit"), 2);
-        assert_eq!(guard(&path, "git -C missing commit"), 2);
-    }
+    let guard = |path: &str, command| guarded(home, &repo, path, command);
+    assert_eq!(guard(&path, "git commit -m example"), 0);
+    assert_eq!(guard("", "git status"), 0);
+    assert_eq!(guard("", "git commit -m example"), 2);
+    assert_eq!(guard(&path, "git --git-dir=elsewhere commit"), 2);
+    assert_eq!(guard(&path, "env GIT_DIR=elsewhere git commit"), 2);
+    assert_eq!(guard(&path, "git -C missing commit"), 2);
     git(
         &repo,
         &[
@@ -86,11 +74,9 @@ fn require_a_confirmed_local_branch_for_both_entry_points() {
     );
     git(&repo, &["branch", "-m", "main"]);
     git(&repo, &["tag", "main"]);
-    for hook in [true, false] {
-        assert_eq!(guarded(home, &repo, &path, "git commit", hook), 2);
-    }
+    assert_eq!(guarded(home, &repo, &path, "git commit"), 2);
     git(&repo, &["checkout", "--detach", "-q"]);
-    assert_eq!(guarded(home, &repo, &path, "git commit", true), 2);
+    assert_eq!(guarded(home, &repo, &path, "git commit"), 2);
 }
 
 #[test]
@@ -102,13 +88,7 @@ fn ignore_a_checkout_local_git_and_stop_on_relative_user_home() {
     fs::write(repo.join("git"), "#!/bin/sh\n: > invoked\n").unwrap();
     fs::set_permissions(repo.join("git"), fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(
-        guarded(
-            temp.path(),
-            &repo,
-            repo.to_str().unwrap(),
-            "git commit",
-            true
-        ),
+        guarded(temp.path(), &repo, repo.to_str().unwrap(), "git commit"),
         2
     );
     assert!(!repo.join("invoked").exists());
@@ -146,7 +126,7 @@ fn runtime_writes_keep_user_permissions_and_reject_linked_destinations() {
     fs::create_dir(&outside).unwrap();
     symlink(&outside, home.join("telemetry")).unwrap();
     policy(home);
-    assert_eq!(guarded(home, home, "", "git status", true), 0);
+    assert_eq!(guarded(home, home, "", "git status"), 0);
     assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
     fs::set_permissions(home.join("state"), fs::Permissions::from_mode(0o500)).unwrap();
     assert!(SessionState::default().save(home).is_err());

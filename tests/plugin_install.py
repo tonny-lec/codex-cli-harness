@@ -12,13 +12,14 @@ import tarfile
 import tempfile
 import threading
 
-from sol_protocol import CAPS, STUB
-
 ROOT = Path(__file__).resolve().parents[1]
 ID = "harness@codex-cli-harness"
 MARKET = "codex-cli-harness"
 REPO = "tonny-lec/codex-cli-harness"
 URL = f"https://github.com/{REPO}.git"
+SKILLS = {"adversarial-review", "blast-radius", "commit-and-pr", "engineering-theories", "grill-spec",
+          "harness-reflect", "plan-change", "project-init", "refactor-safe", "root-cause-debug",
+          "tdd-verify", "why"}
 PRIOR = '# 手元の設定\nmodel = "example"\nmodel_reasoning_effort = "low"\napproval_policy = "on-request"\n[sandbox_workspace_write]\nnetwork_access = false\n'
 
 
@@ -65,10 +66,7 @@ def inspect_codex(env, cwd):
                 assert all(e["trustStatus"] == "untrusted" for e in entries)
             else:
                 names = {e["name"] for e in entries}
-                expected = ("adversarial-review blast-radius commit-and-pr engineering-theories grill-spec "
-                            "harness-reflect plan-change project-init refactor-safe root-cause-debug sol "
-                            "tdd-verify why").split()
-                assert len(entries) == len(expected) and names == {"harness:" + key for key in expected}, names
+                assert len(entries) == len(SKILLS) and names == {"harness:" + key for key in SKILLS}, names
                 assert all(e["description"].strip() for e in entries)
                 print("skill description bytes", sum(len(e["description"].encode()) for e in entries))
             print("discovered", len(entries), name)
@@ -149,7 +147,8 @@ def test(root, binary):
     local_id = "harness@harness-local"
     receipt = json.loads(call("codex", "plugin", "add", local_id, "--json"))
     assert receipt["pluginId"] == local_id
-    assert (Path(receipt["installedPath"])/"codex/skills/sol/scripts/bridge.py").is_file()
+    skills = Path(receipt["installedPath"])/"codex/skills"
+    assert {p.parent.name for p in skills.glob("*/SKILL.md")} == SKILLS
     call("codex", "plugin", "remove", local_id)
     call("codex", "plugin", "marketplace", "remove", "harness-local")
     assert "harness-local" not in (config/"config.toml").read_text()
@@ -163,18 +162,7 @@ def test(root, binary):
         assert tar.getmember("codex-harness").mode == 0o755
         for name in ["LICENSE", "THIRD_PARTY_NOTICES.txt"]:
             assert tar.extractfile(name).read() == (ROOT/name).read_bytes()
-    tracked = set(call("git", "-C", ROOT, "ls-files", "-z", "--", "codex/skills/sol").split("\0"))
-    staged = local/"harness"
-    payload = {str(p.relative_to(staged)) for p in (staged/"codex/skills/sol").rglob("*") if p.is_file()}
-    if payload <= tracked:
-        call(sys.executable, package, "plugin", source/"harness", spec)
-    else:
-        # Before committing new bridge files, release packaging must still reject an incomplete index.
-        rejected = subprocess.run([sys.executable, package, "plugin", root/"incomplete", spec],
-                                  cwd=root, env=env, capture_output=True, timeout=60)
-        assert rejected.returncode == 1 and b"Missing Sol bridge component" in rejected.stderr
-        print("release correctly rejected untracked components, testing the local payload")
-        shutil.copytree(staged, source/"harness")
+    call(sys.executable, package, "plugin", source/"harness", spec)
     git("init", "-b", "dist/v0.2.0")
     git("config", "user.name", "Demo")
     git("config", "user.email", "test@example.com")
@@ -261,14 +249,14 @@ def test(root, binary):
                   cwd=cwd, expect=code, data=(ROOT/"tests/fixtures"/fixture).read_text())
         return out
     runner = install/"bin/harness"
-    bridge = install/"codex/skills/sol/scripts/bridge.py"
-    assert "Sol" in call(sys.executable, "-I", "-B", bridge, "--help")
+    # A previous install may have left data even before the first hook recorded an event.
+    existing = root/"previous home"
+    data = existing/"harness-plugin"
+    (data/"previous-data").mkdir(parents=True)
+    run(runner, "telemetry", "summary", "--json", cwd=root, env=dict(env, CODEX_HOME=str(existing)), expect=2)
+    assert not (data/"harness-policy.toml").exists()
     project = root/"project"
     call("git", "init", "-b", "feat/demo", project)
-    def sol(*args, expect=0, data=""):
-        return json.loads(run(sys.executable, "-I", "-B", bridge, *args, env=env, cwd=project, expect=expect,
-                              data=data))
-    assert sol("doctor", "--bin", root/"no-sol", expect=1)["error"]["code"] == "sol_unavailable"
     (project/"go.mod").write_text("module example.com/demo\n")
     assert "go test ./..." in run(runner, "suggest", env=env, cwd=project)
     assert json.loads(run(runner, "project-layout", env=env, cwd=project)) == {
@@ -279,56 +267,10 @@ def test(root, binary):
     hook("PreToolUse", "pre_tool_git_add_all.json", 2)
     summary = json.loads(call(runner, "telemetry", "summary", "--json"))
     assert summary["by_decision"] == {"allow": 1, "block": 1}
-    stub = root/"sol"
-    stub.write_text(STUB)
-    stub.chmod(0o755)
-    (root/"code").write_text("0")
-    for name in ["base", "response"]:
-        (root/name).write_text(json.dumps(CAPS))
-    assert not sol("doctor", "--bin", stub)["enabled"]
-    assert sol("enable", "--bin", stub)["enabled"]
-    assert sol("list")["data"]["total"] == 0
-    assert (bridge.parent.parent/"references/progress.md").is_file()
-    assert sol("works")["works"] == []
-    plan = dict(goal="fixture", steps=[dict(id="a", name="確認", check="テスト")])
-    assert sol("track", "demo", "--revision", "0", data=json.dumps(plan))["revision"] == 1
-    assert sol("dashboard", "demo", "--work", "--json")["counts"] == {"ready": 1}
-    assert not (project/"sol-bridge").exists()
+    assert summary["by_role"] == {"standalone": 2}
     start = run(runner, "hook", "session-start", env=env, cwd=project,
                 data=json.dumps(dict(session_id="initial", cwd=str(project), source="startup")))
-    assert not start, "Registration must leave ordinary parent conversations alone"
-    policy_file = install/"codex/skills/sol/agents/openai.yaml"
-    assert "allow_implicit_invocation: false" in policy_file.read_text()
-    combined = json.loads(run("bash", install/"codex/skills/harness-reflect/scripts/summarize.sh", "1", "--sol",
-                              env=env, cwd=project))
-    assert combined["hooks"]["pre_tool_blocks"] == 1 and combined["hooks"]["by_role"]["sol_parent"] == 1
-    assert combined["sol"]["cases_active"] == 0
-    assert not sol("disable")["enabled"]
-    assert sol("works", expect=1)["error"]["code"] == "not_enabled"
-    isolated = root/"fresh config"
-    private = root/"private registration"
-    private.mkdir(mode=0o700)
-    env.update(CODEX_HOME=str(isolated), SOL_BRIDGE_DIR=str(private))
-    assert not sol("doctor", "--read-only")["enabled"]
-    assert not isolated.exists()
-    external = sol("enable", "--bin", stub)
-    assert external["runtime"]["installation"] == "plugin"
-    assert external["runtime"]["registration_source"] == "explicit"
-    assert sol("doctor", "--read-only")["enabled"]
-    # Even before the first hook has left state or telemetry, do not reset a lost policy.
-    external_policy = isolated/"harness-plugin/harness-policy.toml"
-    saved = external_policy.rename(isolated/"saved-policy")
-    assert sol("list", expect=1)["error"]["code"] == "guard_unavailable"
-    call(runner, "telemetry", "summary", "--json", expect=2)
-    assert not external_policy.exists()
-    saved.rename(external_policy)
-    start = run(runner, "hook", "session-start", env=env, cwd=project,
-                data=json.dumps(dict(session_id="external", cwd=str(project), source="startup")))
-    assert not start.strip()
-    assert sol("list")["data"]["total"] == 0
-    assert not sol("disable")["enabled"]
-    del env["SOL_BRIDGE_DIR"]
-    env["CODEX_HOME"] = str(config)
+    assert not start, "SessionStart must leave ordinary conversations alone"
     assert not (config/"harness-policy.toml").exists()
     assert not (config/"telemetry").exists()
     policy = config/"harness-plugin/harness-policy.toml"

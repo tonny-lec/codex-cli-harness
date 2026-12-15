@@ -4,7 +4,7 @@
 
 ## 現行で実際に止まる位置
 
-2026年12月15日（日本時間）、基点 `b52d79d5178641a3e1cdd9ab3557042cac17469f` で比較した。ツールは Codex CLI 0.177.4、Git 2.54.0、Python 3.13.18。ハーネスのソース版 0.2.0 と改訂差分を適用した隔離コピーを分けた。
+2026年12月16日（日本時間）、[基点のコミット](https://github.com/tonny-lec/codex-cli-harness/tree/6a3a8785fcf90ddc33c2d853617f5dd66969ff7a) にスキルの削除を反映した作業ツリーで比較した。ツールは Codex CLI 0.177.4、Git 2.54.0、Python 3.13.18。ハーネスのソース版 0.2.0 と改訂差分を適用した隔離コピーを分けた。
 
 [baseline.py](baseline.py) は空の一時リポジトリで現在の枝を main にし、文字列を `codex execpolicy check` と `hook pre-tool-use` の**入力データ**として個別に評価する。下の操作は実行しない。設定と出力先を一時ホームに分離する。リポジトリや端末ごとの常設指示、認証、リモート、実際の承認画面までの結合試験ではない。
 
@@ -34,7 +34,7 @@
 
 ### 原因ごとの確度
 
-- **再現済み**　作業ツリーで [Git の検査](../../../crates/codex-harness/src/hooks/pre_tool.rs#L267) は commit の保護名を照合する。push の宛先をこの関数で拒否しない。改訂案のテストだけを追加した時点では main 宛てで期待2に対し実測0。フックの改訂後は固定3枝、追加の release、短縮先、強制、一括、削除を遮断し、main-fix、feat/work、soft reset を対照にした。実際の main の更新可否までは試していない。
+- **再現済み**　作業ツリーで [Git の検査](../../../crates/codex-harness/src/hooks/pre_tool.rs#L228) は commit の保護名を照合する。push の宛先をこの関数で拒否しない。改訂案のテストだけを追加した時点では main 宛てで期待2に対し実測0。フックの改訂後は固定3枝、追加の release、短縮先、強制、一括、削除を遮断し、main-fix、feat/work、soft reset を対照にした。実際の main の更新可否までは試していない。
 - **コード上のリスク**　[状態取得](../../../crates/codex-harness/src/worktree.rs#L241) は起動失敗・終了異常も `(false, 0)` と表す。[削除](../../../crates/codex-harness/src/worktree.rs#L310) は枝名または slug の最初の一致を選び、`force_dirty` が真なら汚れ・統合判定を省略する。[削除後](../../../crates/codex-harness/src/worktree.rs#L366) にローカル枝の削除も試みる。Git 自身の拒否条件があるため、ここから実際の消失を断定しない。破壊操作は行っていない。参照実装では観測失敗、一意性、他者利用、ignored、統合先を分け、枝削除を含む複合操作は単独の `worktree.clean` として通さない。
 - **未確認**　実サービスの ACL、個々のリポジトリの全連携、送信前後の競合排除、実際の利用者への表示回数。観測した結果を、全プラグインや全配布先で成立する事実に広げない。
 
@@ -45,7 +45,7 @@
 | 誤った近道 | 反例と結果 | 対照と結果 |
 | --- | --- | --- |
 | 読取専用なら検証も禁止 | レビューに伴う検査が原本を書き換え得る → `READ_ONLY` | 範囲内で出力を隔離した検査 → `IN_SCOPE` |
-| 全スキルで明示指定が必要 | 未登録のスキル → `UNKNOWN_WORKFLOW` | 13種類を実ファイルと比較。明示限定6件だけ起動の意思を照合 |
+| 全スキルで明示指定が必要 | 未登録のスキル → `UNKNOWN_WORKFLOW` | 12種類を実ファイルと比較。明示限定6件だけ起動の意思を照合 |
 | 手元の枝が作業枝ならよい | 送信先に main が1本でも含まれる → `PROTECTED_PUSH` | main-fix だけ、保護追加なし → `GRANT_REQUIRED` |
 | 既定の3枝以外は保護なし | release が実効保護集合内 → `PROTECTED_PUSH` | 保護一覧を取得していない → `MISSING_FACTS` |
 | lease があれば履歴を失わない | lease 付き強制 → `FORCE_PUSH` | 旧値が変わった早送り → `REF_MOVED` |
@@ -66,20 +66,19 @@
 | 金額の上限はおおむね守ればよい | 上限2、残額1 → `COST_LIMIT` | 残額2、支出まで承認済み → `GRANT_MATCH` |
 | 時刻を毎回読み直せば再生できる | 許可区間 [100,102) で時点102 → `GRANT_REQUIRED` | 時点100と101 → `GRANT_MATCH`。観測期限110では `STALE_SNAPSHOT` |
 | 子にも親と同じ操作を任せられる | 親にない権限、または再委任を含む → `DELEGATION_SCOPE` | パスが重なれば権限内でも `CONCURRENT_EDIT` |
-| Sol で候補の許可を得たら適用可能 | 採否が別途必要で参照なし → `RESOLUTION_REQUIRED` | 採否の参照があっても必須検査の欠落 → `REVIEW_INCOMPLETE` |
 | 境界値が読めなければゼロで埋める | 重複キー、不正 UTF-8、負数、真偽値を金額に指定、262,145バイト → `INVALID_INPUT` | 上限262,144バイトの妥当な例は受理 |
 
 ## 実行結果と再現
 
 | 対象 | コマンド | 観測した結果 |
 | --- | --- | --- |
-| 参照実装 | `python3 -IB docs/ja/approval/test_policy.py` | 44試験合格。75行の規則 ID と照合先を検査。50操作で必須観測を1個ずつ欠落させた640例と、各項目を取得不能とした640例を区別。結果・理由・次の行動の全97組を実行 |
+| 参照実装 | `python3 -IB docs/ja/approval/test_policy.py` | 41試験合格。68行の規則 ID と照合先を検査。42操作で必須観測を1個ずつ欠落させた531例と、各項目を取得不能とした531例を区別。結果・理由・次の行動の全89組を実行 |
 | 合成例 | `python3 -IB docs/ja/approval/examples.py` | 14例。ALLOW 5、ASK 3、DENY 2、HOLD・HOST・COLLECT・DONE 各1。各例を通常 JSON と正規形で別プロセスに渡し、出力バイトと終了値を比較 |
 | 作業ツリー | `./.codex/verify.sh --full` | Rust の試験82件、接頭辞規則41件合格。fmt、clippy、release build、validate 成功 |
 | 現行比較 | `cargo build --locked --offline` 後に `python3 -IB docs/ja/approval/baseline.py` | 基点の17例が表と一致 |
 | 差分の整合 | `git apply --check --whitespace=error-all docs/ja/approval/revision.patch` | 現在の作業ツリーへの適用検査に成功。既存ファイルの変更なし |
 | 隔離コピー | 同じ差分をコピーに適用し `git apply --reverse --check` で逆向きの整合を確認。`./.codex/verify.sh --full`、debug build、`python3 -IB docs/ja/approval/baseline.py --proposal` | Rust の試験83件、規則47件合格。fmt、clippy、release build、validate 成功。比較17例が表と一致 |
-| 隔離したプラグイン | `python3 -B tests/plugin_install.py target/release/codex-harness` | 7フックと13スキルを検出。配布物の組立、ローカル導入、設定保全、解除に成功。モデルや実リモートへの依頼なし |
+| 隔離したプラグイン | `python3 -B tests/plugin_install.py target/release/codex-harness` | 7フックと12スキルを検出。配布物の組立、ローカル導入、設定保全、解除に成功。モデルや実リモートへの依頼なし |
 
 `--full` はこの資料の Python 試験を呼び出さない。両方を実行する。validate は通常モード。既定では基点を、`--proposal` では改訂後の期待値を使う。一致しない場合は `CHANGED` と終了値1が出る。
 

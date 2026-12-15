@@ -49,44 +49,29 @@ diff --git a/codex/skills/plan-change/SKILL.md b/codex/skills/plan-change/SKILL.
 
  Inspect entry points, callers, related code and tests. Use `references/plan-template.md` to compare options, assumptions, risks, affected users and rollback. Map each acceptance example to files, invariants and exact fast and full checks.
 
--Obtain explicit approval for breaking schema or API changes, new dependencies and security changes. In a Sol parent, record the decision and constraints once in the case. Review the draft, edit scope and check commands before saving the plan. A plan grants no execution rights. Verify increments and report final results and gaps.
-+Compare old and new client and storage obligations, the resolved dependency closure, access rules and billing terms. Obtain explicit consent for breaking API or schema changes, new dependencies, security or billing changes and irreversible deletion. Reuse valid consent only for the same action, destination, scope, revision and effects. Missing technical evidence requires collection or a hold. In a Sol parent, record the decision and constraints once in the case. Review the draft, edit scope and check commands before saving the plan. A plan grants no execution rights. Verify increments and report final results and gaps.
+-Obtain explicit approval for breaking schema or API changes, new dependencies and security changes. Review the draft, edit scope and check commands before saving the plan. A plan grants no execution rights. Verify increments and report final results and gaps.
++Compare old and new client and storage obligations, the resolved dependency closure, access rules and billing terms. Obtain explicit consent for breaking API or schema changes, new dependencies, security or billing changes and irreversible deletion. Reuse valid consent only for the same action, destination, scope, revision and effects. Missing technical evidence requires collection or a hold. Review the draft, edit scope and check commands before saving the plan. A plan grants no execution rights. Verify increments and report final results and gaps.
 diff --git a/codex/skills/harness-reflect/SKILL.md b/codex/skills/harness-reflect/SKILL.md
 --- a/codex/skills/harness-reflect/SKILL.md
 +++ b/codex/skills/harness-reflect/SKILL.md
 @@ -8,4 +8,4 @@
- 1. Run this skill's `scripts/summarize.sh 30` for installation-wide hooks. For an enabled Sol project run `scripts/summarize.sh 30 --sol` from the selected project root using this skill's absolute path. Adjust days as requested. This reads local records. Never enable an integration, start a model or send raw records for analysis.
- 2. State UTC range, scope, sample sizes, missing data and duplicates. Separate permissions, blocks and actual checks by role. Compare cases, operations, retries within runs and current check snapshots separately. A permission request alone says nothing about necessity. A successful operation need not resolve a case. CLI token figures exclude the parent and cannot establish billing.
- 3. Report observed bottlenecks, failure and retry patterns, missed checks, context loss and prompt sizes. Label hypotheses and unknowns. For each proposed change give evidence, expected effect, risks and a regression test with a passing control. Start with the smallest change. Check instruction bytes against the 4096-byte global and 50-line project budgets.
+ 1. Run this skill's `scripts/summarize.sh 30` for installation-wide hooks. Adjust days as requested. For role breakdowns use `telemetry summary --days 30 --json` with the bundled `../../../bin/harness` or the full installation’s `codex-harness`. Never start a model or send raw records for analysis.
+ 2. State UTC range, scope, sample sizes, missing data and duplicates. Separate permissions, blocks and actual checks by role. A permission request alone says nothing about necessity. Distinguish a Stop decision from a completed check.
+ 3. Report observed bottlenecks, repeated failures and missed checks. Label hypotheses and unknowns. For each proposed change give evidence, expected effect, risks and a regression test with a passing control. Start with the smallest change. Check instruction bytes against the 4096-byte global and 50-line project budgets.
 -4. Default to a read-only report. Obtain explicit approval before editing instructions, policy, rules, hooks or skills. Leave the plugin cache intact. For an authorized change run the repository checks, validate and diagnose a full installation, or test packaged behavior and `/hooks` for a plugin.
 +4. Default to a read-only report. Keep proposed diffs inert. Require explicit consent for the exact changes and installation targets before editing instructions, policy, rules, hooks or skills. Evaluate with the prior trusted policy. Leave the plugin cache intact. For an authorized change run the repository checks, validate and diagnose a full installation, or test packaged behavior and `/hooks` for a plugin.
-diff --git a/codex/skills/sol/references/operations.md b/codex/skills/sol/references/operations.md
---- a/codex/skills/sol/references/operations.md
-+++ b/codex/skills/sol/references/operations.md
-@@ -4,9 +4,9 @@
-
- 1. `list`, full case IDs or `create --goal TEXT --read FILE` with approved relative paths. Check `show CASE` for inherited instructions before transmission. `study CASE --question TEXT` tests hypotheses. Use `compare` for alternatives. Inspect `show CASE --item I` and counterexamples. Separate citations from inference. Use `note CASE --kind constraint --text TEXT`, `decide CASE --text TEXT`, `reject CASE --text TEXT --reason TEXT` or `withdraw CASE --item I --reason TEXT`. Reserve `--human-ref ID` for actual human input.
- 2. Ask Sol for the technical plan via an authorized `study CASE --question TEXT --detail`. Check the proposed steps, edits, risks and test criteria against the goal. `draft CASE` is a skeleton. `plan CASE --task -` validates and saves UTF-8 JSON. Relay Sol's plan with the approved decision, ordered constraints, include/edit/required lists and separately reviewed check argv, markers and coverage. If any part is missing, stop and request it. Never invent the plan, execute model text or share holdouts, prior attempts, full plans or logs with the builder. Confirm with `plan CASE`. On input changes reassess via `refresh CASE` or `scope CASE --read FILE …`.
--3. Study, compare, run, verify and review need unique `--request-id ID` per case. Preview without approval. On exit 3 (`approval_required`) match the entire target, text, files, checks and code, settings and budget to human authorization. Reuse a covering reference only outside recovery. Otherwise ask. Repeat with `--approval -` and stdin JSON containing actor `human`, exact digest and actual reference. Never fabricate consent. Neither CLI authenticates people.
-+3. Study, compare, run, verify and review need unique `--request-id ID` per case. Preview without approval. On exit 3 (`approval_required`) match the entire target, text, files, checks and code, settings and budget to human authorization. Outside recovery reuse an authenticated reference only for the same operation, destination, scope, revision and effects. Collect missing facts, resolve pending answers and prior attempts, and ask once for any uncovered decision. Recovery always needs its own fresh authorization as specified below. Repeat with `--approval -` and stdin JSON containing actor `human`, exact digest and actual reference. Never fabricate consent. Neither CLI authenticates people.
- 4. `run CASE --plan P` includes candidate checks. Defaults are one attempt, 180s per model and 30s per check. `verify CASE --plan P` checks baseline, `verify CASE --run R` candidate. Inspect `checks CASE --run R --check NAME`. Request independent `review CASE --run R`. Inspect `artifacts CASE --run R`, patch and review. Exit 4 may mean partial coverage.
--5. Preview `apply CASE --revision N --plan P --run R`. Obtain separate consent for this patch and reviewed full check from the registered project or outer harness. If unavailable keep pending. Supply a separate `resolution` reference for open questions, manual items, findings or unchecked areas only after resolving them. Approved stdin applies and verifies. Report both outcomes. Never auto-revert or reapply.
-+5. Preview `apply CASE --revision N --plan P --run R`. Check separate authorization for the exact patch and reviewed full check from the registered project or outer harness, including its callees. Reuse matching consent for this application only. If unavailable keep pending. Supply a separate `resolution` reference for open questions, manual items, findings or unchecked areas only after resolving them. Approved stdin applies and verifies. Report both outcomes. Never auto-revert or reapply.
- 6. Stop on other nonzero exits. After interruption (Ctrl+C or SIGTERM) or lost output check `status CASE --request-id ID` then history. Query list/show for lost non-idempotent changes. Distinguish operation, case and verification scope. Never retry effects automatically.
-
- ## Startup
 diff --git a/codex/skills/project-init/SKILL.md b/codex/skills/project-init/SKILL.md
 --- a/codex/skills/project-init/SKILL.md
 +++ b/codex/skills/project-init/SKILL.md
 @@ -8,7 +8,7 @@
  # Project verification
 
- 1. In the development checkout, run `suggest` with the absolute path to the plugin's `../../../bin/harness` relative to this SKILL.md, or use `codex-harness suggest` if available in a full installation. Check the candidates against CI, manifests and the scripts they invoke. Explain the fast and full choices to the user in their language. For a request for suggestions only, stop before writing or running project code.
+ 1. Identify the harness root and the product checkout first. For a product-only checkout use the outer layout. The checkout must be a Git root. The outer directory can have its own Git repository. Respect an existing `.codex-harness-profile`. Check the named checkout explicitly if there are multiple repositories. Run `suggest` from the configured harness root or, before setup, from the development checkout. Use the plugin's `../../../bin/harness` relative to this SKILL.md, or `codex-harness suggest` in a full installation. Check the candidates against CI and manifests. Explain the fast and full choices in the user's language. For suggestions only, stop before writing or running project code.
 -2. Keep hooks in the plugin or the existing global configuration. Run the appropriate command from this skill directory with absolute target paths. Preserve existing files and resolve conflicting profiles explicitly.
 +2. Keep hooks in the plugin or the existing global configuration. Run the appropriate command from this skill directory with absolute target paths. Bind the requested profile, exact roots, target files and proposed commands to the user's setup authorization. Reuse that consent. Stop on mismatched roots or file versions. Migration needs consent for the replacement and a restorable backup. Selecting this skill alone authorizes no writes.
     - In-repo: `scripts/scaffold.sh <repo>`
     - Outer harness: `scripts/scaffold.sh --nested <outer> <dev-repo>`
-    - Legacy: `scripts/scaffold.sh --nested --profile legacy <outer> <dev-repo>`
+    - Outer harness with additional tests kept outside the product: `scripts/scaffold.sh --nested --profile legacy <outer> <dev-repo>`
 diff --git a/codex/skills/adversarial-review/SKILL.md b/codex/skills/adversarial-review/SKILL.md
 --- a/codex/skills/adversarial-review/SKILL.md
 +++ b/codex/skills/adversarial-review/SKILL.md
@@ -96,7 +81,7 @@ diff --git a/codex/skills/adversarial-review/SKILL.md b/codex/skills/adversarial
  1. Inspect `git status --porcelain=v1 -uall`, staged and unstaged changes and the diff from the intended base. Check new files, deletions, renames and scope.
 -2. Use `references/audit-rubric.md` as a checklist only. Review-only requests authorize no fixes. Derive counterexamples from the original request and run the project's full checks and targeted reproductions in an authorized environment.
 +2. Use `references/audit-rubric.md` as a checklist only. Review-only requests authorize no fixes. Derive counterexamples from the original request and run the project's full checks and targeted reproductions with the actual granted tools in an environment that prevents writes outside isolated task output. If that boundary cannot be verified, report the missing evidence and continue with read-only inspection.
- 3. Only the parent delegates. Check actual permissions and external tools first. In a Sol parent, request fresh review of an existing checked candidate. Check coverage and unresolved findings. For other read-only reviews, use study on approved inputs and disclose missing diff context. Never start implementation just to review.
+ 3. Only the parent delegates. Check actual permissions and external tools first. Check coverage and unresolved findings. Disclose any missing diff context. Never start implementation just to review.
  4. Order findings by severity. Give the location, impact and minimal remedy. Distinguish reproduced failures (command, exit code, sanitized output), material risks supported by code but unconfirmed at runtime (path and missing test), and unknowns (missing evidence).
 
 diff --git a/codex/rules/10-git-policy.rules b/codex/rules/10-git-policy.rules
@@ -199,7 +184,7 @@ diff --git a/docs/ja/instructions.md b/docs/ja/instructions.md
 +
  **承認の読み方**　「PR 作成まで」と言われていればマージは含みません。承認の文面と、サンドボックスによる実行可否も分けて判断します。
 
- **原文**　[`codex/AGENTS.md`](../../codex/AGENTS.md) · [`10-git-policy.rules`](../../codex/rules/10-git-policy.rules) · [`pre_tool.rs L267`](../../crates/codex-harness/src/hooks/pre_tool.rs#L267)
+ **原文**　[`codex/AGENTS.md`](../../codex/AGENTS.md) · [`10-git-policy.rules`](../../codex/rules/10-git-policy.rules) · [`pre_tool.rs L228`](../../crates/codex-harness/src/hooks/pre_tool.rs#L228)
 @@ -55,7 +57,7 @@
 
  ## どこまで確かめて報告するか
@@ -222,7 +207,7 @@ diff --git a/docs/ja/instructions.md b/docs/ja/instructions.md
 diff --git a/docs/ja/skills.md b/docs/ja/skills.md
 --- a/docs/ja/skills.md
 +++ b/docs/ja/skills.md
-@@ -168,7 +168,7 @@
+@@ -159,7 +159,7 @@
  | 検証と選択 | 最後の編集後に高速検査。必要なパスのみステージし、コミットのたびにステージ済み差分を確認する。 |
  | コミット | それぞれ独立して検査可能な単位に分け、何をする変更かを動詞で示す。フックを飛ばさない。 |
  | PR の下書き | 変更と理由を 1〜3 点、パスごとの変更、実行コマンドと件数、未確認、危険度、移行上の注意、取り消し手順を記す。 |
@@ -235,13 +220,13 @@ diff --git a/docs/ja/hooks.md b/docs/ja/hooks.md
 --- a/docs/ja/hooks.md
 +++ b/docs/ja/hooks.md
 @@ -245,7 +245,7 @@
- | `forbid_commit_on_protected_branch` [L365](../../crates/codex-harness/src/hooks/pre_tool.rs#L365) | 保護ブランチへの直接コミットは `PROTECTED_BRANCH_COMMIT`。現在のローカルブランチを確認できないときは `GIT_CONTEXT_UNKNOWN` で止める。 |
- | コマンドの読み方 [L279](../../crates/codex-harness/src/hooks/pre_tool.rs#L279) | 先頭の環境変数指定や一部の補助コマンドを考慮。Git の `-C` を見て作業場所を組み立て、値を取るオプションを読み分ける。 |
+ | `forbid_commit_on_protected_branch` [L326](../../crates/codex-harness/src/hooks/pre_tool.rs#L326) | 保護ブランチへの直接コミットは `PROTECTED_BRANCH_COMMIT`。現在のローカルブランチを確認できないときは `GIT_CONTEXT_UNKNOWN` で止める。 |
+ | コマンドの読み方 [L240](../../crates/codex-harness/src/hooks/pre_tool.rs#L240) | 先頭の環境変数指定や一部の補助コマンドを考慮。Git の `-C` を見て作業場所を組み立て、値を取るオプションを読み分ける。 |
 
 -`git push` や履歴の強制変更には、常設指示や CLI の規則も関わります。実行前フックが検査する項目と、規則ファイルの項目は一致しません。
-+保護ブランチへの直接 push は禁止です。[実行前の構文検査](../../crates/codex-harness/src/hooks/pre_tool.rs#L626) は `reset --hard`、強制・一括・削除の送信、保護先、宛先未確定の送信を遮断します。push の受理形は単一のリモート名と `source:refs/heads/branch` の組です。通過しても承認は発生しません。送信前に URL 書換え、全宛先、旧値、付随する自動処理を別に照合します。実行前フックが検査する項目と、規則ファイルの項目は一致しません。
++保護ブランチへの直接 push は禁止です。[実行前の構文検査](../../crates/codex-harness/src/hooks/pre_tool.rs#L587) は `reset --hard`、強制・一括・削除の送信、保護先、宛先未確定の送信を遮断します。push の受理形は単一のリモート名と `source:refs/heads/branch` の組です。通過しても承認は発生しません。送信前に URL 書換え、全宛先、旧値、付随する自動処理を別に照合します。実行前フックが検査する項目と、規則ファイルの項目は一致しません。
 
- **原文**　[`harness-policy.toml L29`](../../codex/harness-policy.toml#L29) · [`pre_tool.rs L267`](../../crates/codex-harness/src/hooks/pre_tool.rs#L267)
+ **原文**　[`harness-policy.toml L29`](../../codex/harness-policy.toml#L29) · [`pre_tool.rs L228`](../../crates/codex-harness/src/hooks/pre_tool.rs#L228)
 
 @@ -284,11 +284,11 @@
  | 照合するもの | 決定 | 理由と該当範囲 |
@@ -261,7 +246,7 @@ diff --git a/docs/ja/hooks.md b/docs/ja/hooks.md
 diff --git a/docs/ja/tests.md b/docs/ja/tests.md
 --- a/docs/ja/tests.md
 +++ b/docs/ja/tests.md
-@@ -267,13 +267,14 @@
+@@ -259,13 +259,14 @@
 
  ## 回帰テスト　編集対象とコマンドの実行場所
 
@@ -270,14 +255,14 @@ diff --git a/docs/ja/tests.md b/docs/ja/tests.md
 
  | 番号と試験名 | 試験が確かめる振る舞い |
  | --- | --- |
- | 63　`pre_tool_use_checks_patch_targets_in_string_and_object_inputs` [L1431](../../crates/codex-harness/tests/hooks_integration.rs#L1431) | 文字列、`patch`、`command` の 3 形式で、保護対象の追加・更新・削除・移動をすべて止める。通常のファイルと別のツールの説明文は通す。 |
- | 64　`pre_tool_use_checks_the_execution_checkout_without_moving_the_session` [L1486](../../crates/codex-harness/tests/hooks_integration.rs#L1486) | 絶対パス、相対パス、JSON 文字列の引数でツールの作業先を判定する。保護された側へのコミットだけを止め、実行前後の記録と会話の開始・終了判定の場所を区別する。 |
- | 65　`pre_tool_use_applies_git_directory_changes_in_order` [L1562](../../crates/codex-harness/tests/hooks_integration.rs#L1562) | `workdir` と `git -C` を組み合わせた場合と、複数の `-C` を使う場合を調べる。引数を空白で区切る形とつなげる形の両方で保護先を見つける。 |
-+| 66　`pre_tool_use_rejects_unsafe_ref_updates_before_host_approval` [L1583](../../crates/codex-harness/tests/hooks_integration.rs#L1583) | 固定と追加の保護先、強制・削除・一括・宛先未確定の更新、ハードリセットを止め、単一作業枝とソフトリセットを対照にする。 |
+ | 65　`pre_tool_use_checks_patch_targets_in_string_and_object_inputs` [L1431](../../crates/codex-harness/tests/hooks_integration.rs#L1431) | 文字列、`patch`、`command` の 3 形式で、保護対象の追加・更新・削除・移動をすべて止める。通常のファイルと別のツールの説明文は通す。 |
+ | 66　`pre_tool_use_checks_the_execution_checkout_without_moving_the_session` [L1486](../../crates/codex-harness/tests/hooks_integration.rs#L1486) | 絶対パス、相対パス、JSON 文字列の引数でツールの作業先を判定する。保護された側へのコミットだけを止め、実行前後の記録と会話の開始・終了判定の場所を区別する。 |
+ | 67　`pre_tool_use_applies_git_directory_changes_in_order` [L1562](../../crates/codex-harness/tests/hooks_integration.rs#L1562) | `workdir` と `git -C` を組み合わせた場合と、複数の `-C` を使う場合を調べる。引数を空白で区切る形とつなげる形の両方で保護先を見つける。 |
++| 68　`pre_tool_use_rejects_unsafe_ref_updates_before_host_approval` [L1583](../../crates/codex-harness/tests/hooks_integration.rs#L1583) | 固定と追加の保護先、強制・削除・一括・宛先未確定の更新、ハードリセットを止め、単一作業枝とソフトリセットを対照にする。 |
 
  **関連**　[パッチの読み方](hooks.md#arguments) · [ブランチ判定の例](hooks.md#workdir) · [記録の読み方](telemetry.md#log)
 
-@@ -360,7 +361,7 @@
+@@ -352,7 +353,7 @@
 
  ## 規則の試験　送信と履歴操作
 
@@ -286,7 +271,7 @@ diff --git a/docs/ja/tests.md b/docs/ja/tests.md
 
  | 番号と判定用の文字列 | 期待値 | 見ている点 |
  | --- | --- | --- |
-@@ -371,6 +372,9 @@
+@@ -363,6 +364,9 @@
  | 28　`git push --force-with-lease origin feat/x` [L81](../../tests/rules_eval.sh#L81) | forbidden | 条件付きの強制 push |
  | 29　`git reset --hard HEAD~1` [L82](../../tests/rules_eval.sh#L82) | forbidden | 未保存の作業を失いうる初期化 |
  | 30　`git reset --soft HEAD~1` [L83](../../tests/rules_eval.sh#L83) | none | ハードと異なる形式の対照例 |
@@ -296,7 +281,7 @@ diff --git a/docs/ja/tests.md b/docs/ja/tests.md
 
  `none` は独自の判定なし、`prompt` は承認の確認、`forbidden` は禁止。`none` でも、通常のサンドボックスやフック、利用者の承認条件は有効です。
 
-@@ -384,7 +388,7 @@
+@@ -376,7 +380,7 @@
 
  ## 規則の試験　GitHub の更新
 
@@ -305,7 +290,7 @@ diff --git a/docs/ja/tests.md b/docs/ja/tests.md
 
  | 番号と判定用の文字列 | 期待値 | 見ている点 |
  | --- | --- | --- |
-@@ -392,6 +396,9 @@
+@@ -384,6 +388,9 @@
  | 32　`gh pr merge 42` [L85](../../tests/rules_eval.sh#L85) | prompt | PR のマージ |
  | 33　`gh issue close 7` [L86](../../tests/rules_eval.sh#L86) | prompt | Issue を閉じる |
  | 34　`gh issue edit 7` [L87](../../tests/rules_eval.sh#L87) | prompt | Issue の編集 |
@@ -318,7 +303,7 @@ diff --git a/docs/ja/tests.md b/docs/ja/tests.md
 diff --git a/crates/codex-harness/src/hooks/pre_tool.rs b/crates/codex-harness/src/hooks/pre_tool.rs
 --- a/crates/codex-harness/src/hooks/pre_tool.rs
 +++ b/crates/codex-harness/src/hooks/pre_tool.rs
-@@ -387,7 +387,7 @@
+@@ -348,7 +348,7 @@
          }
      }
 
@@ -327,7 +312,7 @@ diff --git a/crates/codex-harness/src/hooks/pre_tool.rs b/crates/codex-harness/s
  }
 
  fn short_flag_contains(arg: &str, needle: char) -> bool {
-@@ -622,3 +622,91 @@
+@@ -583,3 +583,91 @@
      }
      (inner, i)
  }

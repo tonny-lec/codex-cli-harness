@@ -14,7 +14,7 @@ pub(super) struct Target {
     project_rel: Option<PathBuf>,
 }
 
-/// Suggestions and Sol must select a checkout only from an explicit local profile.
+/// Suggestions must select a checkout only from an explicit local profile.
 /// Stop's fallback scan of unmarked directories is not a project selection.
 pub fn project_layout(cwd: &Path) -> Result<(PathBuf, &'static str), &'static str> {
     match cwd.join(MARKER).symlink_metadata() {

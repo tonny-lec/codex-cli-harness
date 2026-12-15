@@ -23,7 +23,6 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 - [何が伏せられ、何が残るか](#redact)
 - [集計結果の各項目](#summary)
 - [検査結果の 5 分類](#outcome)
-- [Sol と合わせた振り返り](#sol-reflection)
 - [停止・保持・削除](#retention)
 
 <a name="state"></a>
@@ -45,7 +44,7 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 
 読めなければ必要時に初期化します。Unix では本人用の保存先（700）で専用の一時ファイル（600）に書き込み、完成後に置き換えます。保存先に書き込めない場合や対象ファイルがリンクの場合は保存を中止します。SessionEnd で削除を試みますが、異常終了後に残る可能性があります。
 
-**原文**　[`mod.rs L637`](../../crates/codex-harness/src/hooks/mod.rs#L637) · [`mod.rs L694`](../../crates/codex-harness/src/hooks/mod.rs#L694) · [`session.rs L143`](../../crates/codex-harness/src/hooks/session.rs#L143)
+**原文**　[`mod.rs L637`](../../crates/codex-harness/src/hooks/mod.rs#L637) · [`mod.rs L694`](../../crates/codex-harness/src/hooks/mod.rs#L694) · [`session.rs L66`](../../crates/codex-harness/src/hooks/session.rs#L66)
 
 <a name="log"></a>
 
@@ -58,7 +57,7 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 | `ts` ／ `session_id` | UTC の記録時刻とセッションの識別子。識別子には置換処理を適用するが、個々の会話をひもづけられる場合がある。 |
 | `repo` ／ `branch` [L809](../../crates/codex-harness/src/hooks/mod.rs#L809) | 作業場所の Git ルートとブランチを短い識別値にしたもの。入れ子の検査対象は `verification.target_id` で区別。 |
 | `is_worktree` ／ `event` | 別の作業ツリーと推定したか、何のフックか。例は `PreToolUse` や `Stop`。 |
-| `role` | `standalone`、`sol_parent`、`sol_worker`、`codex_subagent`、旧形式や不明なら `unknown`。作業場所・役割の目印による推定。`sol_parent` は登録の検出を表し、実際の委譲や権限を示さない。 |
+| `role` | `agent_id` があれば `codex_subagent`、省略または null なら `standalone`。旧形式などで役割が未記録・不明なら集計時に `unknown`。権限の判定には使わない。 |
 | `tool` | ツール名。利用しないイベントでは項目そのものを省く。 |
 | `command_head` [L269](../../crates/codex-harness/src/hooks/mod.rs#L269) | 通常は先頭語が `git`、`gh`、`cargo`、`npm`、`rg`、`fd`、`jq`、`go`、`python3` の場合だけ。Stop は検査名や `stop_guard` を別に設定。 |
 | `decision` ／ `reason_code` | 処理の判断と任意の理由。判断は `allow`、`block`、`warn`、`info`、`inject`。理由がない場合は省略できる。 |
@@ -84,13 +83,13 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 | 認証ヘッダー [L11](../../crates/codex-harness/src/redact.rs#L11) | `Authorization` の Bearer または Basic に続く、空白を含まない値。ヘッダー名と方式は残す。 |
 | URL の引数 [L16](../../crates/codex-harness/src/redact.rs#L16) | `token`、`api_key`、`apikey`、`secret`、`password`、`passwd`、`auth`、`access_token`、`refresh_token`、`client_secret` の値。引数名の大文字・小文字は区別しない。 |
 | 環境変数 [L23](../../crates/codex-harness/src/redact.rs#L23) | 大文字の変数名で `API_KEY`、`SECRET_KEY`、`ACCESS_KEY`、`AUTH_TOKEN`、`GITHUB_TOKEN`、`GH_TOKEN`、`PASSWORD`、`PRIVATE_KEY`、`TOKEN` で終わる代入の値を対象とする。 |
-| 照合値 [L117](../../crates/codex-harness/src/telemetry.rs#L117) | 検査記録では `target_id`、`revision`、`snapshot`、`script_id` に 16 進文字以外を含む値を残さない。結果の分類も確認し直す。 |
-| 保存 [L133](../../crates/codex-harness/src/telemetry.rs#L133) | Unix では本人用のディレクトリに月別ファイルを作り、他人のアクセスを制限する。リンクやファイルの取り違えを検出したら追記を中止する。[月](../../crates/codex-harness/src/telemetry.rs#L488)は時刻の先頭から取り、形式が合わなければ現在の UTC の月を使う。 |
+| 照合値 [L115](../../crates/codex-harness/src/telemetry.rs#L115) | 検査記録では `target_id`、`revision`、`snapshot`、`script_id` に 16 進文字以外を含む値を残さない。結果の分類も確認し直す。 |
+| 保存 [L131](../../crates/codex-harness/src/telemetry.rs#L131) | Unix では本人用のディレクトリに月別ファイルを作り、他人のアクセスを制限する。リンクやファイルの取り違えを検出したら追記を中止する。[月](../../crates/codex-harness/src/telemetry.rs#L486)は時刻の先頭から取り、形式が合わなければ現在の UTC の月を使う。 |
 | 残りうるもの | 固有名詞、利用者が入力した説明、未知の形式の秘密などを一律に検出する処理ではない。通知、状態ファイル、検査出力、集計の共有範囲を分けて考える。 |
 
 公開する例は配布設定とテストデータに基づいています。実際の記録を他の人に渡す際は、[情報の取り扱い](../../SECURITY.md) を確認してください。
 
-**原文**　[`redact.rs L34`](../../crates/codex-harness/src/redact.rs#L34) · [`telemetry.rs L88`](../../crates/codex-harness/src/telemetry.rs#L88)
+**原文**　[`redact.rs L34`](../../crates/codex-harness/src/redact.rs#L34) · [`telemetry.rs L86`](../../crates/codex-harness/src/telemetry.rs#L86)
 
 <a name="summary"></a>
 
@@ -116,7 +115,7 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 
 集計単位は各フック呼び出しです。案件数、作業の成功率、手動検査の実施率はこの表からは分かりません。
 
-**原文**　[`telemetry.rs L44`](../../crates/codex-harness/src/telemetry.rs#L44) · [`telemetry.rs L239`](../../crates/codex-harness/src/telemetry.rs#L239) · [`telemetry.rs L413`](../../crates/codex-harness/src/telemetry.rs#L413)
+**原文**　[`telemetry.rs L44`](../../crates/codex-harness/src/telemetry.rs#L44) · [`telemetry.rs L237`](../../crates/codex-harness/src/telemetry.rs#L237) · [`telemetry.rs L411`](../../crates/codex-harness/src/telemetry.rs#L411)
 
 **関連**　[検査結果の 5 分類](#outcome)
 
@@ -138,40 +137,15 @@ codex-harness --codex-home "${CODEX_HOME:-$HOME/.codex}/harness-plugin" telemetr
 
 **期間の注意**　UTC の現在から指定日数を引き、両端を含めます。空行は無視し、JSON・時刻の不正、未来、対象外の古い記録、重複は集計対象から外して件数を示します。古いログにイベント ID はありません。既知の全項目が時刻を含めて等しい場合だけ同じ記録として扱います。偶然一致した行や、異なる時刻の二重起動を完全には区別できません。従来互換の `total_events=0` は読み取れた件数です。`coverage.state=unavailable` なら実際の呼び出し数は未取得です。
 
-**原文**　[`telemetry.rs L182`](../../crates/codex-harness/src/telemetry.rs#L182) · [`telemetry.rs L246`](../../crates/codex-harness/src/telemetry.rs#L246)
+**原文**　[`telemetry.rs L180`](../../crates/codex-harness/src/telemetry.rs#L180) · [`telemetry.rs L244`](../../crates/codex-harness/src/telemetry.rs#L244)
 
 ---
-
-<a id="sol-reflection"></a>
-## Sol と合わせた振り返り
-
-[工程表](sol.md#work) は再開用です。`track` はフックイベントを新設せず、`harness-reflect` も工程表から人の判断やトークン数を推測しません。親の使用量、キャッシュ、子との合計は、対応する同じ範囲の計測値がない限り不明です。[表示量の比較](sol-evaluation.md#phase7) ではバイト数・文字数と推定値を分けています。
-
-[Sol を有効化したプロジェクト](sol.md#start)で、親に次のように依頼できます。一括導入なら `$harness-reflect` を使います。
-
-> $harness:harness-reflect 直近30日のフックとこの場所の Sol 履歴を集計して。失敗や再試行が多い工程、検査の見逃し、不要な処理、引き継ぎ、トークンを調べて。変更せず、効果の見込みと確かめ方を提示して。
-
-スキルの `scripts/summarize.sh 30 --sol` または `python3 -I "$bridge" reflect --days 30` を対象ルートから実行します。`--sol` を省いたスクリプトは従来どおりフックのみです。対象プロジェクトのファイルに集計結果を保存しません。モデルへの追加依頼も行いません。親の会話に渡す場合はその環境の取り扱いを確認してください。
-
-| 出力 | 分母と読み方 |
-|---|---|
-| `hooks` | 導入先全体のイベント。プロジェクト単位に結合しない。ツール名、識別子、任意の理由文を出さない。記録がなければ `total_events=null` |
-| `sol.cases_active / operations / runs` | この場所の公開履歴で UTC 期間内に開始した操作のある案件数、操作数、関連する実装 ID 数。親経由と端末経由は `origins` で区別。プロジェクト、案件、操作 ID の組で照合。下見・再送・単発 CLI は増分にならない |
-| `by_stage` | 工程別の状態、失敗理由、タイムアウト、モデル・検査の起動、引き継ぎ本文のバイト数、CLI 末尾のトークン表示値、確定した所要時間の合計と分位点。作成と再検査を混ぜない。`*_observed` は途中記録を含む観測分、`tokens_shown_known` は読めた分。`retry_calls` は同じ操作内の2回目以降 |
-| `first_attempt_pass / run_retry` | 実装試行があり結果を採れた実行が分母。初回の合格、同じ実行で2試行以上になった割合。新しい依頼 ID でのやり直しの原因は推定しない |
-| `interrupted_cases / repeated_study` | 活動案件中に中断操作があった割合、調査した案件中に調査を複数回した割合。中断後に回復しても分子に残る。複数の質問には異なる目的もある |
-| `current_checks` | 期間内の実装・候補再検査に対応する**現行の**検査行。公開の変更後、独立の変更後、再現と旧版再実行を分ける。割合の分母は合格＋失敗。未実施・省略・対象なし・実行不可は別。適用などで無効になった候補は `coverage.excluded_runs` に出る。全試行中の失敗数は工程別の `failed_checks / holdout_failures` |
-| `review_with_findings` | 指摘数が取れたレビューのうち1件以上あった割合。`groups.severity` は期間中に行い、現在も同じ候補の直近として照合できたレビューだけ。`excluded_reviews`、`review_unchecked` も見る |
-| `project` | 照合できた適用記録の終了日時が期間内のもの。全体検証の失敗率は明示的な合格と失敗が分母。時間切れ、中断、変更、未実施は別。Sol の合格や Stop の許可で補わない |
-| `coverage / unavailable` | 同時更新・欠落・不正時刻・未確定な消費量や除外数を表示。入力の無効化は時刻が取れないため案件の累積。分母ゼロや未取得の値は `null`。一覧自体を取得できなければ停止する |
-
-案件の作成・完了日時、再開の成功、人の介入、誤検知、承認や呼び出しが本当に不要だったか、親のトークン、合計料金は判断できません。期間の異なる標本を割ったり、記録が読めない案件を成功件数に加えたりしないでください。[実際の集計例と改善案](sol-evaluation.md#measure)
 
 <a id="retention"></a>
 ## 停止・保持・削除
 
-フックの月別追記を止めるには親を起動する環境に `CODEX_HARNESS_NO_TELEMETRY=1` を設定します。既存の記録、保護、セッション状態、Sol 自身の案件管理・復旧用履歴は残ります。以前のバイナリでは停止指定が効きません。連携を止めるには別途 [disable](sol.md#remove) を使います。
+フックの月別追記を止めるには Codex を起動する環境に `CODEX_HARNESS_NO_TELEMETRY=1` を設定します。既存の記録、保護、セッション状態は残ります。以前のバイナリでは停止指定が効きません。
 
-保存期限による自動消去はありません。関連処理を終え、必要なら退避して、導入先の `telemetry/events-YYYY-MM.jsonl` を対象月だけ削除してください。残存した会話用の状態、[工程表と適用記録](sol.md#remove)、Sol の案件は別の場所です。案件記録を失うと再送の判定と上限の計算もできなくなります。集計は別のデータベースを作りません。
+保存期限による自動消去はありません。関連処理を終え、必要なら退避して、導入先の `telemetry/events-YYYY-MM.jsonl` を対象月だけ削除してください。会話用の状態は別の場所に保存されます。集計は別のデータベースを作りません。
 
 [← Stop の判定と理由コード](stop.md) · [目次](README.md) · [CLI の管理コマンド →](cli.md)

@@ -8,87 +8,10 @@ use std::path::Path;
 use std::time::Instant;
 
 /// Measurement only. No role can select a workflow, waive policy or authorize a tool.
-pub(super) fn sol_worker(input: &HookInput) -> bool {
-    std::env::var_os("SOL_ROLE").is_some_and(|s| s == "worker")
-        || std::env::var_os("SOL_DEPTH").is_some_and(|s| s != "0")
-        || std::env::var_os("SOL_PARENT_RUN_ID").is_some()
-        || input
-            .cwd
-            .ancestors()
-            .any(|p| p.join(".sol-worker").is_file())
-}
-
-/// The bridge owns the registration. Never render executable paths or text from it.
-#[cfg(unix)]
-pub(super) fn sol_enabled(input: &HookInput, home: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let (Ok(cwd), Ok(home)) = (input.cwd.canonicalize(), home.canonicalize()) else {
-        return false;
-    };
-    let dir = std::env::var_os("SOL_BRIDGE_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| home.join("sol-bridge"));
-    if !dir.is_absolute() || dir.is_symlink() || dir.starts_with(&cwd) || home.starts_with(&cwd) {
-        return false;
-    }
-    let (Ok(dir), Ok(owner), Ok(meta)) = (dir.canonicalize(), home.metadata(), cwd.metadata())
-    else {
-        return false;
-    };
-    if dir.starts_with(&cwd)
-        || !dir.metadata().is_ok_and(|info| {
-            info.is_dir() && info.uid() == owner.uid() && info.mode() & 0o077 == 0
-        })
-        || dir.ancestors().any(|p| {
-            !matches!(p.join(".git").symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
-        })
-    {
-        return false;
-    }
-    let marker = dir.join(format!("{}-{}.json", meta.dev(), meta.ino()));
-    if !marker.symlink_metadata().is_ok_and(|info| {
-        info.is_file()
-            && info.len() <= 8192
-            && info.uid() == owner.uid()
-            && info.nlink() == 1
-            && info.mode() & 0o077 == 0
-    }) {
-        return false;
-    }
-    let Some(config) = std::fs::read(&marker)
-        .ok()
-        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
-    else {
-        return false;
-    };
-    // Old v1 registrations lack bindings. The bridge checks project and store identity before use.
-    let matches_path = |key: &str, path: &Path| {
-        config
-            .get(key)
-            .is_none_or(|value| value.as_str().is_some_and(|bound| path == Path::new(bound)))
-    };
-    config.get("version").and_then(|v| v.as_u64()) == Some(1)
-        && if config.get("workspace_sha256").is_some() {
-            config.get("harness_root").is_some() && matches_path("harness_root", &cwd)
-        } else {
-            matches_path("root", &cwd)
-        }
-        && matches_path("codex_home", &home)
-}
-
-#[cfg(not(unix))]
-pub(super) fn sol_enabled(_: &HookInput, _: &Path) -> bool {
-    false
-}
-
-pub(super) fn role(input: &HookInput, home: &Path) -> crate::telemetry::Role {
+pub(super) fn role(input: &HookInput) -> crate::telemetry::Role {
     use crate::telemetry::Role;
-    if sol_worker(input) {
-        Role::SolWorker
-    } else if input.raw.get("agent_id").is_some_and(|id| !id.is_null()) {
+    if input.raw.get("agent_id").is_some_and(|id| !id.is_null()) {
         Role::CodexSubagent
-    } else if sol_enabled(input, home) {
-        Role::SolParent
     } else {
         Role::Standalone
     }

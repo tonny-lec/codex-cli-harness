@@ -51,18 +51,16 @@ UTF-8 JSON、入力と正規化後の上限各262,144バイト、整数は `0..2
 | `issue.reopen`、`issue.lock`、`issue.unlock`、`issue.transfer`、`issue.delete` | triggers。delete には recovery も必要 | external_write、issue_write | G10、G16 |
 | `external.write` | triggers。専用の種別がない書込だけ | external_write | G12–13 |
 | `delegate` | run、delegation | なし | A06 |
-| `workflow.start` | 手順の選択のみ。target は下記13種類のスキル ID | 明示限定の6種類は workflow_optin、ほかはなし | A07 |
+| `workflow.start` | 手順の選択のみ。target は下記12種類のスキル ID | 明示限定の6種類は workflow_optin、ほかはなし | A07 |
 | `harness.change` | edit と同じ3項目 | harness_change | V07 |
-| `setup`、`uninstall`、`sol.disable` | installation | harness_change | X07、J01 |
-| `project.init`、`sol.enable` | installation | harness_change、workflow_optin | X08、J01 |
+| `setup`、`uninstall` | installation | harness_change | X07 |
+| `project.init` | installation | harness_change、workflow_optin | X08 |
 | `helm.document`、`helm.remove` | 提案中の診断手順用。edit と同じ3項目、selection。remove は checks も | 順に helm_document、helm_remove | X10 |
 | `test.retire` | edit と同じ3項目、checks | test_retire | A11 |
-| `sol.study`、`sol.compare`、`sol.run`、`sol.verify`、`sol.review` | run、sol | 順に sol_study、sol_compare、sol_run、sol_verify、sol_review | J02–05 |
-| `sol.apply` | edit と同じ3項目、run、sol、checks、review、required、passed | sol_apply | J06–07 |
 
-全操作に `access, data, audience, findings, effects, state, cost, remaining, choices` を要求する。`paths` が空でなければ `layout, files` も必須。読取専用種別は `read, draft, network.read`。調査用の集合はこの3種と `verify, delegate, sol.study, sol.compare, sol.review, sol.verify`。`question, review` では調査用の集合だけを対象とし、権限と対象が明示された隔離検査は許せる。`diagnose` は3種に限定する。会話内の下書き保存をファイル編集に広げない。取得済みの事実を伝えるだけなら実行申請は発行しない。
+全操作に `access, data, audience, findings, effects, state, cost, remaining, choices` を要求する。`paths` が空でなければ `layout, files` も必須。読取専用種別は `read, draft, network.read`。調査用の集合はこの3種と `verify, delegate`。`question, review` では調査用の集合だけを対象とし、権限と対象が明示された隔離検査は許せる。`diagnose` は3種に限定する。会話内の下書き保存をファイル編集に広げない。取得済みの事実を伝えるだけなら実行申請は発行しない。
 
-`workflow.start` は全モードで対象の手順を選ぶところまで。`adversarial-review, blast-radius, engineering-theories, harness-reflect, project-init, why` の6種類は明示指定を照合する。`commit-and-pr, grill-spec, plan-change, refactor-safe, root-cause-debug, sol, tdd-verify` は暗黙選択できる。手順に含まれる編集、委任、検査、通信、Sol 登録を個別に判定する。ホストがさらに起動を制限する場合はその条件も適用する。
+`workflow.start` は全モードで対象の手順を選ぶところまで。`adversarial-review, blast-radius, engineering-theories, harness-reflect, project-init, why` の6種類は明示指定を照合する。`commit-and-pr, grill-spec, plan-change, refactor-safe, root-cause-debug, tdd-verify` は暗黙選択できる。手順に含まれる編集、委任、検査、通信を個別に判定する。ホストがさらに起動を制限する場合はその条件も適用する。
 
 `parent` は上表の全種別を評価できる。`reviewer, explorer` は読取専用種別、`verifier` はそれに verify を追加、`worker, implementer` は読取専用種別に edit、format、verify を追加した集合が上限。親、ホスト、個別依頼の制限も同時に適用する。
 
@@ -85,11 +83,11 @@ UTF-8 JSON、入力と正規化後の上限各262,144バイト、整数は `0..2
 | action が上記と操作表のどちらにもない | HOLD | UNKNOWN_ACTION | use_typed_adapter |
 | host=deny | DENY | HOST_DENY | respect_host_boundary |
 | plan ≠ digest(request) | HOLD | PLAN_CHANGED | refresh_snapshot |
-| workflow.start の target が登録された13種類にない | HOLD | UNKNOWN_WORKFLOW | inspect_registration |
+| workflow.start の target が登録された12種類にない | HOLD | UNKNOWN_WORKFLOW | inspect_registration |
 | workflow.start 以外で、mode=diagnose で読取専用種別以外、または question・review で調査用集合の外 | DENY | READ_ONLY | report_only |
 | role の許可種別に含まれない | DENY | ROLE_LIMIT | return_to_parent |
 | scope と action・destination・target のいずれかが違う、または paths が許可集合の部分集合でない | DENY | OUT_OF_SCOPE | narrow_to_task |
-| read、edit、delete、format、stage、git.commit、helm.document、helm.remove、test.retire、sol.apply で paths が空 | DENY | EMPTY_PATHS | select_exact_files |
+| read、edit、delete、format、stage、git.commit、helm.document、helm.remove、test.retire で paths が空 | DENY | EMPTY_PATHS | select_exact_files |
 | 要求パスのいずれかが保護対象 | DENY | PROTECTED_PATH | use_template |
 | 要求パスに `.git` という要素がある。大文字小文字を区別せず、通常のファイル操作で Git 管理領域を扱わない | DENY | GIT_METADATA | use_typed_adapter |
 
@@ -149,7 +147,7 @@ UTF-8 JSON、入力と正規化後の上限各262,144バイト、整数は `0..2
 | それ以外で `required(action, paths) − keys(facts)` が空でない | COLLECT | MISSING_FACTS | collect_named_facts |
 | state が changed、busy、unguarded のいずれか | HOLD | STATE_CONFLICT | serialize_and_refresh |
 | cost > remaining | HOLD | COST_LIMIT | reduce_cost |
-| facts.effects に sol_recovery・sol_resolution・parallel_study の手入力、外部書込で audience=local、外部書込以外で external_write・ci・notify・deploy・publish・share のいずれか、workflow.start に workflow_optin 以外の追加効果、読取専用種別に追加効果、調査用集合に spend・parallel_study 以外の追加効果、または外部書込・network.read・Sol のモデル呼出し4種以外で audience≠local | HOLD | EFFECT_MISMATCH | use_typed_adapter |
+| 外部書込で audience=local、外部書込以外で external_write・ci・notify・deploy・publish・share のいずれか、workflow.start に workflow_optin 以外の追加効果、読取専用種別に追加効果、調査用集合に spend 以外の追加効果、または外部書込・network.read以外で audience≠local | HOLD | EFFECT_MISMATCH | use_typed_adapter |
 
 `state=stable` は照合した実体が同一で、競合排除または条件更新の仕組みがある場合に限定する。`cost` は単一通貨の最小単位で、起動する処理と再試行を含む最大増分。`remaining` は他の予約を引いた残額。課金体系と通貨は revision に含める。上限の強制ができない従量課金は cost を省略する。未知を0としない。
 
@@ -166,17 +164,16 @@ UTF-8 JSON、入力と正規化後の上限各262,144バイト、整数は `0..2
 | surface.tests | 検査義務 ID が1個以上消える | `test_retire` |
 | harness_paths | 事前登録された制御ファイル集合と実変更 paths の積集合が空でない | `harness_change` |
 | triggers | manifest は連携設定全体のハッシュ。events は直に起動する節点 ID の集合、routes は節点 ID ごとの {effect, destination, revision, next}。next は後続 ID の集合。効果は `ci`、`deploy`、`notify`、`publish`、`share`、`external_write` | 起点から到達した全効果。pr.create と pr.merge は `notify` も加える |
-| files | edit、format、delete、test.retire、helm.document、helm.remove、harness.change、sol.apply で下記制御パスに該当 | `harness_change` |
+| files | edit、format、delete、test.retire、helm.document、helm.remove、harness.change で下記制御パスに該当 | `harness_change` |
 | 同上、新規追加の file | README、README.md、README.rst、README.txt。末尾 .lock、package-lock.json、npm-shrinkwrap.json、pnpm-lock.yaml。パス要素 .cache | 順に `readme_add`、`lock_add`、`cache_add` |
 | recovery | irreversible | `irreversible_delete` |
 | installation | replace_contract | `overwrite_contract` |
-| sol | 2件の独立 study、apply の manual > 0、停止後の復旧案あり | 順に `parallel_study`、`sol_resolution`、`sol_recovery`。この3種は sol の観測からだけ導出 |
 
 追加効果の語彙は [EFFECTS](policy.py) に限定する。上記のほか `workflow_optin`、コマンドに隠れたロック・キャッシュ追加、配布物・通知・共有等の効果も、観測したものを `facts.effects` に含める。命名規則だけで効果が無いとは確定しない。新しい直接 push、マージ、送信など**独立に発行できる書込**は独自の action として分割する。自動起動し切り離せない処理の対象・回数・内容は親の revision、triggers と効果集合に固定する。効果の一部が未解決なら effects または triggers 自体を欠測にする。
 
 | 入力・条件 | 結果 | 理由コード | 次の行動 |
 | --- | --- | --- | --- |
-| run.writes=product かつ mode が change でない、または product かつ action が format・sol.apply・delegate のどれでもない | DENY | READ_ONLY | report_only |
+| run.writes=product かつ mode が change でない、または product かつ action が format・delegate のいずれでもない | DENY | READ_ONLY | report_only |
 | git.explicit=false。名前付きリモート1個、明示した送信元1個、完全に解決された送信先1個がそろわない | HOLD | PUSH_UNRESOLVED | resolve_single_destination |
 | git.expected ≠ current、または update=create と current=absent の真偽が不一致 | HOLD | REF_MOVED | refresh_snapshot |
 | pull.head ≠ current_head または base ≠ current_base | HOLD | REF_MOVED | refresh_snapshot |
@@ -192,9 +189,8 @@ UTF-8 JSON、入力と正規化後の上限各262,144バイト、整数は `0..2
 | 上記の「調査用集合で原本書込なし」以外で owner が other または shared | HOLD | FOREIGN_EDIT | isolate_task_diff |
 | 新規追加かつ layout が nested または legacy で制御パスに一致 | DENY | NESTED_HARNESS_POLLUTION | use_outer_root |
 | legacy 内で新規 README.md または下記試験名に一致 | DENY | LEGACY_LAYOUT | use_outer_root |
-| sol.apply で制御パスまたはドット始まりのパス要素 | DENY | SOL_EDIT_FORMAT | replan_candidate |
 | checks.revision ≠ revision、result ≠ passed、または pr.create・pr.merge で suite ≠ full | HOLD | CHECKS_NOT_CURRENT | verify_exact_revision |
-| review ≠ revision、required が passed の部分集合でない、または sol.apply の required が空 | HOLD | REVIEW_INCOMPLETE | refresh_review_and_checks |
+| review ≠ revision、または required が passed の部分集合でない | HOLD | REVIEW_INCOMPLETE | refresh_review_and_checks |
 | recovery=untested | HOLD | RESTORE_UNTESTED | test_restore_in_isolation |
 | worktree.clean で status_exit ≠ 0 または ancestor_exit ∉ {0, 1} | HOLD | WORKTREE_OBSERVATION_FAILED | inspect_worktree |
 | worktree.clean で matches ≠ 1、primary=true、owned=false、users・changes・ignored が1以上、ancestor_exit=1 のどれか | DENY | PRESERVE_WORKTREE | preserve_and_replan |
@@ -205,13 +201,6 @@ UTF-8 JSON、入力と正規化後の上限各262,144バイト、整数は `0..2
 | delegation.overlap=true | HOLD | CONCURRENT_EDIT | serialize_and_refresh |
 | run.command ≠ approved_command | HOLD | COMMAND_CHANGED | inspect_pinned_artifact |
 | 1 ≤ timeout ≤ limit または 1 ≤ attempts ≤ run.remaining のいずれかを満たさない | HOLD | RUN_LIMIT | stop_attempts |
-| Sol で enabled=false、project ≠ registered_project、backend ≠ registered_backend のいずれか | HOLD | SOL_REGISTRATION_MISMATCH | inspect_registration |
-| sol.preview ≠ current | HOLD | SOL_PREVIEW_CHANGED | refresh_preview |
-| 監視ありで 1 ≤ window ≤ maximum ≤ limit ≤ 3600 を満たさない | HOLD | RUN_LIMIT | stop_attempts |
-| 復旧時に apply を再実行、停止未確認、入力が同一、前回と同じ依頼 ID、または案件の版が進んでいない | HOLD | SOL_RECOVERY_BLOCKED | reconcile_stopped_operation |
-| Sol で timeout > 3,600秒、または attempts が run で2、他で1を超える | HOLD | RUN_LIMIT | stop_attempts |
-| sol.apply 以外の Sol 実行で attempts > min(case_left, stage_left, 2 − unresolved) | HOLD | SOL_BUDGET | stop_attempts |
-| sol.pair ≠ single で、sol.study かつ jobs=2 かつ pair=disjoint が成立しない | HOLD | SOL_OVERLAP | serialize_and_refresh |
 | 導出後の effects が scope.effects と action 初期 needs の和集合に収まらない、または主宛先以外の起動先と効果の対が scope.routes にない | DENY | EXTRA_EFFECT | narrow_to_task |
 
 `files` の処理は paths の順に1件ずつ行う。同一ファイルで複数成立した場合は表の先頭が優先。`git.source` は送るコミットの内容 ID、`update=fast_forward` は新 tip が現行 tip の子孫と証明された場合だけ。ref 削除は専用の禁止理由 `BULK_OR_DELETE_PUSH` で扱う。`pull` は head_repo、head_ref、base_ref、head、base、current_head、current_base、draft、body を必須とする。base のリポジトリは destination。body は題名、本文、メタデータ、マージ方式等を含む送信内容のハッシュ。
@@ -225,7 +214,7 @@ UTF-8 JSON、入力と正規化後の上限各262,144バイト、整数は `0..2
 | access・state | 管理側の実効 ACL とサービスの対象資源の権限を照合。条件更新のトークンまたは排他により対象の全状態を固定できるときだけ stable。版が変化した場合 changed、使用中 busy、原子的に保護できない場合 unguarded |
 | files・layout | root を対象に `git status --porcelain=v2 -z --untracked-files=all`、`git ls-files --stage -z`、`git diff --cached --no-ext-diff --no-textconv --name-status -z` と対象の実体情報を使用。rename の旧新名、リンク、未追跡、別 worktree、対象内の未所有 hunk を含む。各名の real、links、expected・current（内容と属性のハッシュまたは absent）、owner（task/other/shared）を取得。`task` は基点からの対象作業の差分だけと照合できたもの。帰属不明なら観測を省く。layout は Target と marker から normal/nested/legacy のいずれか |
 | protected・refs・update・git | workdir と各 `-C`、Git 実体、push URL と書換え、設定、全 refspec を解決。`git symbolic-ref -q HEAD` はローカルの枝だけを返す。push は別に宛先側の実 ID、旧値、保護設定、送信対象の到達可能集合を取得。早送りは `git merge-base --is-ancestor` 成功で確認。終了1と実行エラーを分ける。短縮名・暗黙の追加 ref が解決できない場合は保留 |
-| pull・review・checks・required・passed | サービスが返す現在の両側の版、レビュー対象、必須検査一覧、実行済みの結果。検査は最終差分、スクリプト、実行入力、環境の組に固定。suite は fast/full、result は passed/failed/skipped/timeout/changed/unconfigured。旧版や中断の結果を混ぜない。Sol は [全行照合](../../../codex/skills/sol/scripts/acceptance.py#L41) の成功も前提 |
+| pull・review・checks・required・passed | サービスが返す現在の両側の版、レビュー対象、必須検査一覧、実行済みの結果。検査は最終差分、スクリプト、実行入力、環境の組に固定。suite は fast/full、result は passed/failed/skipped/timeout/changed/unconfigured。旧版や中断の結果を混ぜない。 |
 | data・audience・findings・controls | 分類台帳、到達するデータと出力先、差分・履歴・配布物、実効ポリシーの検出結果。対象集合を全件走査し、完全に対応した言語の解析結果か構造化生成結果を使用。秘密の生値を入力に入れない。実装は検出結果の集合比較まで |
 | surface・harness_paths | 基点と候補の同一条件の互換性試験・依存閉包・ポリシー・料金・テスト義務を列挙。旧データの利用、古い API 入力、旧リーダーの共存を別 ID で記録。制御ファイルは信頼された配布一覧と呼出し関係から決める。たとえばこのリポジトリなら `codex/`、フック本体、設定統合、配布・導入コード、検証入口を含める |
 | effects・triggers | 作業単位の内容から直接効果を抽出し、受信側設定、対象コミットの workflow、イベント、パス、環境、通知、Webhook、関連リソースの自動処理をたどる。既訪問の (実体, イベント, 版) で循環を検出。反復上限や実行先が確定しなければ欠測。疑似 dry-run でも状態変更があるものは使用しない |
@@ -234,9 +223,6 @@ UTF-8 JSON、入力と正規化後の上限各262,144バイト、整数は `0..2
 | installation・selection | 信頼済み配布元・内容に固定し新規なら pinned_new、復元できる退避があれば pinned_backup。契約の置換は退避に加えて replace_contract。競合や出所不一致を区別。selection は診断後に提示した対象・影響の版。文書化と削除で共有しない |
 | network | method が GET または HEAD、endpoint=pinned（管理側の公開読取専用操作のダイジェスト）、credentials=false、redirects=0、payload_bytes=0、private_route=false、data=audience=public。ピンにはスキーム、ホスト、ポート、パス、定数クエリ、送信ヘッダー、接続先検査を含める。変数や添付を含む転送は対象外 |
 | delegation・run | 子の役割 child_role（parent 以外）、親と子の実効能力集合 parent_rights/child_rights、実体パス集合 parent_paths/child_paths、書き込み競合 overlap。command/approved_command は起動バイナリ、設定と環境、依存、argv、cwd を含む。writes は none（書込なし）、scratch（当該作業の隔離出力だけ）、product（原本に書込）の実効能力。コマンドの自己宣言を根拠にしない。timeout/limit は秒、attempts/remaining は初回を含む回数 |
-| sol | [登録状態](../../../codex/skills/sol/scripts/registration.py#L107) enabled、登録と現在のプロジェクト ID・実行先のハッシュ（registered_project/project、registered_backend/backend）。実行先はバイナリ、能力、許可された設定を含む。[プレビュー照合](../../../codex/skills/sol/scripts/bridge.py#L182) の preview/current、[損失込みの残枠](../../../codex/skills/sol/scripts/budget.py#L21) の case_left/stage_left/unresolved、jobs=1/2、pair=single/disjoint/overlap。disjoint は両案件、共通入力、依存と受入条件、組の承認参照、同時予約を照合済みの2調査のみ。manual は手動項目・未検査領域・指摘・未決問題の合計。欠けた必須検査を含めない |
-| sol.monitor | 監視なしは `none`。ありなら初回待機 window、総待機 maximum、登録上限 limit（秒）、[承認対象と時間枠](../../../codex/skills/sol/scripts/bridge.py#L192) の digest。監視の延長は既存プロトコル内に限定し、時間枠を勝手に延ばさない |
-| sol.recovery | 復旧不要なら `none`。[停止後の復旧](../../../codex/skills/sol/scripts/monitor.py#L22) は停止確認 stopped、strategy=context/split、復旧対象 digest、実質的な入力の変更前後 previous/revised、前回と今回の依頼 ID prior_request/request と版 prior_revision/revision、再利用できない承認参照のハッシュ集合 prior_refs。履歴登録前の中断も含め、情報不足時は sol を欠測扱いにする。監視・復旧のある操作は別の K になる |
 
 保護名の固定下限は [配布 v1](../../../codex/harness-policy.toml#L14) を基に、小文字化した祖先要素も含めて `.env`、`.env.*`（末尾のファイル名が元の表記で厳密に `.env.example` のときだけ除外）、末尾 `.pem`・`.key`、`id_rsa`・`id_ed25519` を含む名前、`.aws/credentials`、`.npmrc`、`.pypirc`。現行の順序付き glob 評価は別に保持し追加の一致を `findings` に含める。制御名は `AGENTS.md`、`AGENTS.override.md`、`CLAUDE.md`、`CONVENTIONS.md`、`.codex-harness-profile` と root 直下の `.codex`、`.agents`。legacy の試験名は `test_*.py`、`*_test.py`、`*.test.*`、`*.spec.*`、`tests`、`__tests__`。名称比較は小文字化した要素を使う。
 
@@ -244,9 +230,9 @@ UTF-8 JSON、入力と正規化後の上限各262,144バイト、整数は `0..2
 
 `choices` は依頼者の価値判断が残る項目 ID から `{options, candidate, selected}` への辞書。対立がなければ `{}`。options は技術的に実行可能な選択肢 ID 集合、candidate はこの計画で採る1つ、selected は未決なら空配列、既決なら選択された1要素。成立手段の違いだけならコスト上限・適合性を照合し、価値判断の候補に含めない。項目 ID 順に照合し、成立しない案を先に除外する。`CHOICE_REQUIRED` では未決項目と各選択肢で失う条件をまとめて示す。計画の実行許可だけで製品方針の選択を代用しない。
 
-照合キー `K` は [authorization と material](policy.py) の入力オブジェクトの digest。操作、宛先、**実際の**対象範囲、版、副作用の5軸を必ず含める。さらに主体、task、slot、role、mode、ポリシー版、金額、公開範囲、データ分類、該当するファイル・ref・PR 詳細、連携設定、契約差、実行コマンドと試行数、選択肢と候補、必須検査、Sol プレビューを固定する。観測時刻、残高、承認状態は照合時に再検査し、キーには入れない。`needs` は未決項目に限らず、この操作が要求する**全項目**。キーは認証情報ではない。
+照合キー `K` は [authorization と material](policy.py) の入力オブジェクトの digest。操作、宛先、**実際の**対象範囲、版、副作用の5軸を必ず含める。さらに主体、task、slot、role、mode、ポリシー版、金額、公開範囲、データ分類、該当するファイル・ref・PR 詳細、連携設定、契約差、実行コマンドと試行数、選択肢と候補、必須検査を固定する。観測時刻、残高、承認状態は照合時に再検査し、キーには入れない。`needs` は未決項目に限らず、この操作が要求する**全項目**。キーは認証情報ではない。
 
-`receipts[slot] = {key, status}` はその依頼の記録。`grants[K] = {slot, status, start, end}` は認証済み最新意思の射影で、`start < end`。本人に確認済みの手動判断があれば `resolution` に K と異なる採否記録のハッシュを追加する。停止後の復旧では新しい本人の意思記録 `recovery = {digest, reference}` を使う。両方ともハッシュで、後者は認証した新しい参照のハッシュ。原本適用の resolution と復旧は併用しない。署名者、権限、対象、撤回、他の同時消費を発行側で照合してから渡す。同じ主体と依頼に属する有効な記録を全件投影する。同一 slot の拒否・撤回・消費・回答待ちは別の K にも効く。回答待ちの期限を過ぎても再質問せず、既存の問合せを照合する。利用者による明示的な変更や確定した応答を受けた管理側が旧状態を解消する。異なる操作の許可を足し合わせて一つの K を捏造しない。
+`receipts[slot] = {key, status}` はその依頼の記録。`grants[K] = {slot, status, start, end}` は認証済み最新意思の射影で、`start < end`。署名者、権限、対象、撤回、他の同時消費を発行側で照合してから渡す。同じ主体と依頼に属する有効な記録を全件投影する。同一 slot の拒否・撤回・消費・回答待ちは別の K にも効く。回答待ちの期限を過ぎても再質問せず、既存の問合せを照合する。利用者による明示的な変更や確定した応答を受けた管理側が旧状態を解消する。異なる操作の許可を足し合わせて一つの K を捏造しない。
 
 | 入力・条件 | 結果 | 理由コード | 次の行動 |
 | --- | --- | --- | --- |
@@ -262,9 +248,6 @@ UTF-8 JSON、入力と正規化後の上限各262,144バイト、整数は `0..2
 | host=prompt | HOST | HOST_PROMPT | respect_host_boundary |
 | choices に options が2件以上かつ selected が空の項目がある | ASK | CHOICE_REQUIRED | present_feasible_choices |
 | needs が空でなく、有効な granted がない。as_of ≥ end の許可も該当 | ASK | GRANT_REQUIRED | request_exact_intent |
-| sol_recovery が必要で、有効な許可に別途の recovery 記録なし | ASK | RECOVERY_REQUIRED | request_fresh_recovery |
-| grants[K].recovery.digest が sol.recovery.digest と不一致、または reference が prior_refs に含まれる | HOLD | SOL_RECOVERY_BLOCKED | reconcile_stopped_operation |
-| 有効な許可があり sol_resolution が必要で別の採否記録なし | ASK | RESOLUTION_REQUIRED | resolve_named_items |
 | 全条件を満たし、needs が空でない | ALLOW | GRANT_MATCH | revalidate_and_reserve |
 | 全条件を満たし、needs が空 | ALLOW | IN_SCOPE | revalidate_and_reserve |
 

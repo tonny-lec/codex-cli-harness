@@ -55,14 +55,14 @@ workspace/                     ← Codex の起動場所、親の Git ルート
 └── project/                  ← 別の Git ルート、製品コード
 ```
 
-**ローカル配布物から新規導入する場合**は、OS と CPU に合うカタログを親の `tools/` などに展開します。以下は展開したフォルダーを `harness-local` と名付け、直下に `.agents/plugins/marketplace.json` と `harness/` がある場合の例です。既にハーネスを使っている場合はフックを二重に登録せず、[更新手順](sol.md#remove)を確認してください。
+**ローカル配布物から新規導入する場合**は、OS と CPU に合うカタログを親の `tools/` などに展開します。以下は展開したフォルダーを `harness-local` と名付け、直下に `.agents/plugins/marketplace.json` と `harness/` がある場合の例です。既にハーネスを使っている場合はフックを二重に登録せず、[更新手順](install.md#update)を確認してください。
 
 ```bash
 codex plugin marketplace add "$PWD/tools/harness-local"
 codex plugin add harness@harness-local
 ```
 
-登録中はカタログを残します。親で新しい Codex セッションを開き、`/hooks` で実行内容を確認します。Sol の導入や登録は任意です。
+登録中はカタログを残します。親で新しい Codex セッションを開き、`/hooks` で実行内容を確認します。
 
 **プラグイン導入済みの場合**は、親で次のように依頼します。
 
@@ -82,7 +82,7 @@ git -C ./project status --short
 
 新しいテストは製品側に置ける場合、`--profile legacy` を省くと親の `.codex/verify.sh` を使います。いずれの配置も [Stop](stop.md#target-order) は指定した子の差分だけを調べます。親の資料だけを変更したときは必要な検査を別に実行します。
 
-**ソース版**では、親で [`project-layout` と `suggest`](cli.md#suggest) を使えます。任意の [Sol 連携](sol.md#workspace) も同じ目印を使います。利用には親での明示的な登録と依頼が必要です。
+**ソース版**では、親で [`project-layout` と `suggest`](cli.md#suggest) を使えます。
 
 <a name="scaffold"></a>
 
@@ -175,7 +175,7 @@ project_rel=dev
 
 ## アプリまで動かす場合
 
-通常配置に付く `verify-app` は、プロジェクト固有の動作確認を補う手順です。ソース版の共通 13 スキルには含めません。
+通常配置に付く `verify-app` は、プロジェクト固有の動作確認を補う手順です。共通の 12 スキルには含めません。
 
 | 項目 | どう読むか |
 | --- | --- |

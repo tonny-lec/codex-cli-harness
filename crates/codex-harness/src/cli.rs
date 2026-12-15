@@ -40,8 +40,6 @@ pub enum Command {
     Telemetry(TelemetryArgs),
     /// Merge declarative config.base.toml into target config.toml without clobbering runtime state (preserves leading #:schema; drops other TOML comments)
     SyncConfig(SyncConfigArgs),
-    /// Sol の送信先ファイルと入力、検査コマンドを現在のポリシーで判定する
-    SolGuard,
 }
 
 #[derive(Debug, Args)]

@@ -6,7 +6,7 @@
 
 [CLI の引数定義](../../crates/codex-harness/src/cli.rs) · [導入と復元](install.md) · [問題の切り分け](troubleshooting.md)
 
-- [ソース版の 12 コマンドを区別する](#commands)
+- [ソース版の 11 コマンドを区別する](#commands)
 - [導入と解除の確認順](#setup)
 - [検査候補の選び方](#suggest)
 - [validate が確認するファイル](#validate)
@@ -23,18 +23,17 @@
 
 <a name="commands"></a>
 
-## ソース版の 12 コマンドを区別する
+## ソース版の 11 コマンドを区別する
 
 `codex` は対話や実行を担う CLI、`codex-harness` はこのリポジトリが提供する補助プログラムです。下の最初の列は後者に続ける引数です。プラグインを入れただけでは `codex-harness` は PATH に追加されません。ターミナルで使う場合は [補助ツールを導入](install.md#brew) します。
 
 | 項目 | どう読むか |
 | --- | --- |
-| `sol-guard` | ソース版の[連携スクリプト](sol.md#commands)が標準入力で渡すパス、本文、検査の引数を既存のポリシーで確認。許可なら JSON と終了 0。拒否と判定不能は終了 2。フックを擬似実行せず、記録の重複を防ぐ。 |
 | `setup` [L22](../../crates/codex-harness/src/cli.rs#L22) | 日本語で内容を確認し、Codex にプラグインを追加する。 |
 | `uninstall` [L24](../../crates/codex-harness/src/cli.rs#L24) | プラグイン登録を解除する。補助ツール、退避、個人データ、プロジェクトの変更は残る。 |
 | `status` [L26](../../crates/codex-harness/src/cli.rs#L26) | 登録の有効性、次に確認する項目と現在地の検証設定を表示。実際の信頼状態は `/hooks` で確認する。 |
 | `suggest` [L28](../../crates/codex-harness/src/cli.rs#L28) | 開発先で使えそうな検査名を、プロジェクトのコードを動かさずに表示する。 |
-| `project-layout` [L30](../../crates/codex-harness/src/cli.rs#L30) | 起動場所から開発先と検証入口への相対パスを JSON で表示する。ソース版の Sol 連携も利用する。 |
+| `project-layout` [L30](../../crates/codex-harness/src/cli.rs#L30) | 起動場所から開発先と検証入口への相対パスを JSON で表示する。 |
 | `hook <event>` [L32](../../crates/codex-harness/src/cli.rs#L32) | 標準入力の JSON でフックを一つ実行。状態・記録の更新、通知、整形や検査の実行も起こりうる。 |
 | `worktree` [L34](../../crates/codex-harness/src/cli.rs#L34) | Git 作業場所を分ける。`create` は作成、`list` は一覧、`clean` は削除操作。 |
 | `validate` [L36](../../crates/codex-harness/src/cli.rs#L36) | 設定ファイルや参照先を点検。`--strict` はインストール済みの Codex 本体による診断も呼ぶ。 |
@@ -143,7 +142,7 @@
 | 個人の設定 [L213](../../crates/codex-harness/src/doctor.rs#L213) | `config.toml` はリンクでない通常ファイルが必要。消失や別形式も失敗。 |
 | 補助プログラム [L255](../../crates/codex-harness/src/doctor.rs#L255) | 一括導入では `hooks.json` の 7 イベントと呼び出し先、プラグインでは有効化設定と一括導入との重複を確認。実際の登録・信頼は `status` や `/hooks` で照合する。 |
 | ポリシー [L57](../../crates/codex-harness/src/doctor.rs#L57) | 導入方式に応じた `harness-policy.toml` の存在と読み込みを確認する。 |
-| 参考ツール [L337](../../crates/codex-harness/src/doctor.rs#L337) | `jq`、`rg`、`fd`、`gh`、`python3` の有無を表示。`rg` は Codex 同梱の候補も調べる。Sol 連携や開発検査にはそれぞれ必要なツールを用意する。 |
+| 参考ツール [L337](../../crates/codex-harness/src/doctor.rs#L337) | `jq`、`rg`、`fd`、`gh`、`python3` の有無を表示。`rg` は Codex 同梱の候補も調べる。開発検査には必要なツールを用意する。 |
 | 保存先 [L374](../../crates/codex-harness/src/doctor.rs#L374) | `state/` と `telemetry/` は実ディレクトリで権限 700 が必要。作成・削除を試す。プラグインで未作成なら親の権限と書き込みを調べる。 |
 | 実際の通知 [L89](../../crates/codex-harness/src/doctor.rs#L89) | `--notify-test` を付けたときだけ試す。送信できない場合は参考扱い。 |
 
@@ -161,7 +160,7 @@
 
 | 項目 | どう読むか |
 | --- | --- |
-| `--base FILE` [L160](../../crates/codex-harness/src/cli.rs#L160) | 必須。取り込む基準ファイル。このリポジトリでは `codex/config.base.toml`。 |
+| `--base FILE` [L158](../../crates/codex-harness/src/cli.rs#L158) | 必須。取り込む基準ファイル。このリポジトリでは `codex/config.base.toml`。 |
 | `--target FILE` [L216](../../crates/codex-harness/src/sync_config.rs#L216) | 反映先。省略時は設定ルートの `config.toml`。空なら空の表として扱い、不正な TOML や壊れたリンクはエラー。 |
 | `--check` [L228](../../crates/codex-harness/src/sync_config.rs#L228) | 書き込まない。既存の通常ファイルに基準の全項目が同じ値で入っていれば 0。欠落、値の違い、リンク、読込失敗などは 1。両方指定したときは表示より確認を優先。 |
 | `--dry-run` [L245](../../crates/codex-harness/src/sync_config.rs#L245) | 書き込まず統合後の全文を表示。端末固有の設定も含みうるため出力をそのまま共有しない。 |
@@ -235,7 +234,7 @@ Git の worktree は履歴を共有しながら、ブランチごとに別の作
 
 作業場所は分かれますが、アクセス権や外部サービスまで分離されるわけではありません。アプリや案件に別の配置規約がある場合はそちらも確かめます。
 
-**原文**　[`cli.rs L92`](../../crates/codex-harness/src/cli.rs#L92) · [`worktree.rs L378`](../../crates/codex-harness/src/worktree.rs#L378)
+**原文**　[`cli.rs L90`](../../crates/codex-harness/src/cli.rs#L90) · [`worktree.rs L378`](../../crates/codex-harness/src/worktree.rs#L378)
 
 [この章の先頭へ](#chapter)
 
