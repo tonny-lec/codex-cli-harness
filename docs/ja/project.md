@@ -9,6 +9,7 @@
 [実際のコマンドで試す](tutorial.md) · [展開元のひな型](../../templates/project-codex/) · [生成スクリプト](../../codex/skills/project-init/scripts/scaffold.sh)
 
 - [起動する場所と、調べる場所](#layout)
+- [親にツールと資料を置く手順](#workspace)
 - [初期化すると何ができるか](#scaffold)
 - [初期化が中断したとき](#scaffold-errors)
 - [目印の 2 行を読む](#marker)
@@ -31,11 +32,57 @@
 
 **例**　外側だけを編集し、指定した内側に差分がなければ、標準の Stop は `CLEAN_TREE` を返します。外側の修正を確かめる検査は自分で実行します。
 
-**原文**　[`project-init/SKILL.md`](../../codex/skills/project-init/SKILL.md) · [`target.rs L127`](../../crates/codex-harness/src/hooks/target.rs#L127) · [`scaffold.sh L111`](../../codex/skills/project-init/scripts/scaffold.sh#L111)
+**原文**　[`project-init/SKILL.md`](../../codex/skills/project-init/SKILL.md) · [`target.rs L147`](../../crates/codex-harness/src/hooks/target.rs#L147) · [`scaffold.sh L141`](../../codex/skills/project-init/scripts/scaffold.sh#L141)
 
 **関連**　[目印の 2 行を読む](#marker) · [どのリポジトリを調べるか](stop.md#target-order)
 
 [この章の先頭へ](#chapter)
+
+<a name="workspace"></a>
+
+## 親にツールと資料を置く手順
+
+開発先に製品コードだけを置く場合は、親で Codex を起動し、`--nested --profile legacy` を使います。親はローカル Git 管理でも構いません。ここでは既存の `project/` が開発先です。実際の名前に読み替えてください。
+
+```text
+workspace/                     ← Codex の起動場所、親の Git ルート
+├── docs/                     ← 親が参照する既存の仕様書など
+├── tools/                    ← 任意のツール置き場
+├── AGENTS.md                 ← 親への指示
+├── .codex-harness-profile    ← 検査する開発先の指定
+├── verify.sh                 ← 親から実行
+├── harness-tests/            ← 追加の検査
+└── project/                  ← 別の Git ルート、製品コード
+```
+
+**ローカル配布物から新規導入する場合**は、OS と CPU に合うカタログを親の `tools/` などに展開します。以下は展開したフォルダーを `harness-local` と名付け、直下に `.agents/plugins/marketplace.json` と `harness/` がある場合の例です。既にハーネスを使っている場合はフックを二重に登録せず、[更新手順](sol.md#remove)を確認してください。
+
+```bash
+codex plugin marketplace add "$PWD/tools/harness-local"
+codex plugin add harness@harness-local
+```
+
+登録中はカタログを残します。親で新しい Codex セッションを開き、`/hooks` で実行内容を確認します。Sol の導入や登録は任意です。
+
+**プラグイン導入済みの場合**は、親で次のように依頼します。
+
+> $harness:project-init 開発先は ./project です。親の docs/ を参照し、入れ子の legacy 構成で検証を設定してください。開発先のファイルと Git 設定には手を加えず、失敗例と正常例を確認してください。
+
+手動でひな型を用意する場合は、`workspace/` から次を実行します。例ではソースを `tools/codex-cli-harness/` に置いています。別の場所にある場合はスクリプトのパスだけ変えます。
+
+```bash
+bash tools/codex-cli-harness/codex/skills/project-init/scripts/scaffold.sh \
+  --nested --profile legacy . ./project
+git -C ./project status --short
+```
+
+1. 親に `profile=legacy` と `project_rel=project` の目印ができます。複数の Git リポジトリがあるときも開発先を明示できます。親の `AGENTS.md` や検査スクリプトが既にあれば保持します。既存の指示がある場合は、資料と開発先の場所をその指示と照合してください。
+2. `./verify.sh` の `--fast` と `--full` に実際の検査を設定します。子で動かすコマンドには `(cd -- "./project" && …)` のように実行場所を指定します。親の `harness-tests/` から子を指定して調べる方法も使えます。両方のモードで、失敗する入力と通る入力を確認します。未設定のひな型は終了 78 です。
+3. 親で Codex を開き、製品の差分は `git -C ./project diff` で確認します。親の Git で子を追跡する必要はありません。既存の除外設定やサブモジュールには手を加えません。親の資料は必要な範囲で参照し、子にコピーしません。
+
+新しいテストは製品側に置ける場合、`--profile legacy` を省くと親の `.codex/verify.sh` を使います。いずれの配置も [Stop](stop.md#target-order) は指定した子の差分だけを調べます。親の資料だけを変更したときは必要な検査を別に実行します。
+
+**ソース版**では、親で [`project-layout` と `suggest`](cli.md#suggest) を使えます。任意の [Sol 連携](sol.md#workspace) も同じ目印を使います。利用には親での明示的な登録と依頼が必要です。
 
 <a name="scaffold"></a>
 
@@ -49,7 +96,7 @@
 | 標準の入れ子 | `scripts/scaffold.sh --nested outer outer/dev`<br>外側に `AGENTS.md`、`.codex/verify.sh` と配置の目印を置く。プロジェクト用の設定とスキルはコピーしない。 |
 | legacy | `scripts/scaffold.sh --nested --profile legacy outer outer/dev`<br>外側に `AGENTS.md`、`verify.sh`、目印と `harness-tests/` を用意する。新規の指示書ではコマンドのパスも直す。 |
 | ひな型の元 [L6](../../codex/skills/project-init/scripts/scaffold.sh#L6) | 既定は配布元の `templates/project-codex`。環境変数 `CODEX_HARNESS_TEMPLATE_DIR` があればそちらを使う。 |
-| 既存ファイル [L46](../../codex/skills/project-init/scripts/scaffold.sh#L46) | 通常のファイルは `[skip]`、新規は `[create]`。新規の検査には実行権を付ける。既存の内容や古い案内までは更新しない。 |
+| 既存ファイル [L57](../../codex/skills/project-init/scripts/scaffold.sh#L57) | 通常のファイルは `[skip]`、新規は `[create]`。新規の検査には実行権を付ける。既存の内容や古い案内までは更新しない。 |
 
 対象省略時は現在地です。`--profile=legacy` も使え、legacy は `--nested` の有無にかかわらず外側の処理に入ります。`-h` と `--help` は使い方を表示します。
 
@@ -66,11 +113,11 @@
 | 項目 | どう読むか |
 | --- | --- |
 | 引数 [L12](../../codex/skills/project-init/scripts/scaffold.sh#L12) | 未知のオプション、標準と legacy 以外のプロファイル、値の欠落、位置引数の超過は終了 2。ひな型のディレクトリがなければ終了 1。 |
-| リンク [L68](../../codex/skills/project-init/scripts/scaffold.sh#L68) | 標準では `.codex` を確認。通常配置ではさらに `skills` と `verify-app` も確認。検査ファイル自体を含め、該当するリンクは終了 2。 |
-| 開発先の省略 [L85](../../codex/skills/project-init/scripts/scaffold.sh#L85) | 外側直下の通常の子フォルダーから `.git` を持つ候補を探す。候補が複数なら対象を明示。見つからない場合も中断。 |
-| 位置関係 [L101](../../codex/skills/project-init/scripts/scaffold.sh#L101) | `git rev-parse --show-toplevel` が開発先の実体と一致すること。外側と開発先が同一、または外側が開発先の中にある指定は中断。 |
-| 相対パス [L111](../../codex/skills/project-init/scripts/scaffold.sh#L111) | 直下以外も扱える。必要時は Python 3 で相対化し、改行・復帰・前後の空白がある値は書かない。 |
-| 既存の目印 [L120](../../codex/skills/project-init/scripts/scaffold.sh#L120) | 生成予定の 2 行と比較する。末尾の改行を除き不一致、非通常ファイル、リンクは中断。通常配置で目印がある場合も中断。 |
+| リンク [L91](../../codex/skills/project-init/scripts/scaffold.sh#L91) | 標準では `.codex`、legacy では `harness-tests` を確認。開発先との重複やリンクを拒否する。通常配置ではさらに `skills` と `verify-app` も確認。検査ファイル自体を含め、該当するリンクは終了 2。 |
+| 開発先の省略 [L109](../../codex/skills/project-init/scripts/scaffold.sh#L109) | 外側直下の通常の子フォルダーから `.git` を持つ候補を探す。候補が複数なら対象を明示。見つからない場合も中断。 |
+| 位置関係 [L128](../../codex/skills/project-init/scripts/scaffold.sh#L128) | `git rev-parse --show-toplevel` が開発先の実体と一致すること。外側と開発先が同一、または外側が開発先の中にある指定は中断。 |
+| 相対パス [L141](../../codex/skills/project-init/scripts/scaffold.sh#L141) | 直下以外も扱える。必要時は Python 3 で相対化し、改行・復帰・前後の空白がある値は書かない。 |
+| 既存の目印 [L150](../../codex/skills/project-init/scripts/scaffold.sh#L150) | 生成予定の 2 行と比較する。末尾の改行を除き不一致、非通常ファイル、リンクは中断。通常配置で目印がある場合も中断。 |
 
 既存ファイルを保持しても、そこで正しい検査が動く保証はありません。`--fast` と `--full` の両方で、意図的に失敗する例と通る例を確認します。
 
@@ -91,15 +138,15 @@ project_rel=dev
 
 | 項目 | どう読むか |
 | --- | --- |
-| `profile` [L89](../../crates/codex-harness/src/hooks/target.rs#L89) | `standard` なら `.codex/verify.sh`、`legacy` なら `verify.sh`。読み取り側では省略時に標準を選ぶ。 |
-| `project_rel` [L94](../../crates/codex-harness/src/hooks/target.rs#L94) | 外側を起点とする相対パス。必須。`dev`、`team/app`、`../dev` が例。`.` は同じ場所を表す。引用符で囲む形式ではない。 |
-| 行の形式 [L74](../../crates/codex-harness/src/hooks/target.rs#L74) | 最初の `=` で分け、前後の空白を取る。空行と先頭が `#` の行を無視。未知のキー、重複、空の場所、絶対パスは不正。 |
-| ファイルの条件 [L36](../../crates/codex-harness/src/hooks/target.rs#L36) | 通常ファイルで 4,096 バイト以下。Git ルートと異なる現在地に目印がある場合も対象の指定エラーになる。 |
-| 場所の条件 [L100](../../crates/codex-harness/src/hooks/target.rs#L100) | 冒頭の親方向への移動は可能。子へ下りてから戻る指定、親自体の指定、実体と異なる経路、Git の最上位と違う先は採用しない。 |
+| `profile` [L108](../../crates/codex-harness/src/hooks/target.rs#L108) | `standard` なら `.codex/verify.sh`、`legacy` なら `verify.sh`。読み取り側では省略時に標準を選ぶ。 |
+| `project_rel` [L113](../../crates/codex-harness/src/hooks/target.rs#L113) | 外側を起点とする相対パス。必須。`dev`、`team/app`、`../dev` が例。`.` は同じ場所を表す。引用符で囲む形式ではない。 |
+| 行の形式 [L93](../../crates/codex-harness/src/hooks/target.rs#L93) | 最初の `=` で分け、前後の空白を取る。空行と先頭が `#` の行を無視。未知のキー、重複、空の場所、絶対パスは不正。 |
+| ファイルの条件 [L53](../../crates/codex-harness/src/hooks/target.rs#L53) | 通常ファイルで 4,096 バイト以下。Git ルートと異なる現在地に目印がある場合も対象の指定エラーになる。 |
+| 場所の条件 [L119](../../crates/codex-harness/src/hooks/target.rs#L119) | 冒頭の親方向への移動は可能。子へ下りてから戻る指定、親自体の指定、実体と異なる経路、Git の最上位と違う先は採用しない。 |
 
 無効な指定を無視して、たまたま近くにある別のリポジトリを合格にすることはありません。`INVALID_VERIFY_TARGET` なら場所とリンクを確認します。
 
-**原文**　[`target.rs L30`](../../crates/codex-harness/src/hooks/target.rs#L30) · [`scaffold.sh L120`](../../codex/skills/project-init/scripts/scaffold.sh#L120)
+**原文**　[`target.rs L47`](../../crates/codex-harness/src/hooks/target.rs#L47) · [`scaffold.sh L150`](../../codex/skills/project-init/scripts/scaffold.sh#L150)
 
 [この章の先頭へ](#chapter)
 

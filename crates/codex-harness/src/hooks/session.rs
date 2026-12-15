@@ -7,7 +7,7 @@ use crate::policy::Policy;
 use std::path::Path;
 use std::time::Instant;
 
-/// Routing and measurement only. No role can waive a policy or authorize a tool.
+/// Measurement only. No role can select a workflow, waive policy or authorize a tool.
 pub(super) fn sol_worker(input: &HookInput) -> bool {
     std::env::var_os("SOL_ROLE").is_some_and(|s| s == "worker")
         || std::env::var_os("SOL_DEPTH").is_some_and(|s| s != "0")
@@ -68,7 +68,11 @@ pub(super) fn sol_enabled(input: &HookInput, home: &Path) -> bool {
             .is_none_or(|value| value.as_str().is_some_and(|bound| path == Path::new(bound)))
     };
     config.get("version").and_then(|v| v.as_u64()) == Some(1)
-        && matches_path("root", &cwd)
+        && if config.get("workspace_sha256").is_some() {
+            config.get("harness_root").is_some() && matches_path("harness_root", &cwd)
+        } else {
+            matches_path("root", &cwd)
+        }
         && matches_path("codex_home", &home)
 }
 
@@ -129,22 +133,6 @@ pub fn handle_start(input: &HookInput, codex_home: &Path, started: Instant) -> H
         started,
     );
 
-    if role(input, codex_home) == crate::telemetry::Role::SolParent {
-        let skill = if codex_home.ends_with("harness-plugin") {
-            "$harness:sol"
-        } else {
-            "$sol"
-        };
-        let context = format!(
-            "Sol parent mode here. Use {skill} for development, progress and resume. Delegate technical planning and work to Sol. Questions stay read-only. Verify scope and consent. Report stops and await explicit recovery approval. Never take over. Workers never delegate."
-        );
-        return HookOutput::json_stdout(
-            serde_json::json!({
-                "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}
-            }),
-            warning,
-        );
-    }
     match warning {
         Some(w) => HookOutput::allow_with_stderr(w),
         None => HookOutput::allow(),

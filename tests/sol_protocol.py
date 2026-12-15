@@ -4,6 +4,7 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,10 @@ import hashlib,json,os,sys
 folder = Path(__file__).parent
 assert "SOL_BRIDGE_DIR" not in os.environ
 assert sys.argv[1] == "case"
+expected = folder / "expected-project"
+if expected.exists():
+    assert Path.cwd() == Path(expected.read_text())
+    assert sys.argv[sys.argv.index("--repo") + 1] == expected.read_text()
 action = sys.argv[2]
 with (folder/"log").open("a") as f:
     print(action, file=f)
@@ -83,6 +88,89 @@ class Protocol(unittest.TestCase):
         self.assertEqual(res.returncode, exit, res.stdout[:500] + res.stderr[:200])
         self.assertNotIn("SENSITIVE_TEST", res.stderr + res.stdout)
         return json.loads(res.stdout)
+
+    def test_registered_workspace_selects_only_its_declared_checkout(self):
+        product = self.repo / "製品 app"
+        for directory in [self.repo, product, self.repo / "other"]:
+            subprocess.run(["git", "init", "-q", "-b", "feat/test", directory],
+                           env=self.env, check=True, timeout=5)
+        (self.root / "expected-project").write_text(str(product))
+        profile = self.repo / ".codex-harness-profile"
+        profile.write_text("profile=legacy\nproject_rel=製品 app\n")
+        passive = self.cli("doctor", "--read-only", env=dict(self.env, PATH=""))
+        self.assertEqual(passive["project_rel"], product.name)
+        self.assertFalse((self.root / "log").exists())
+        settings = self.cli("enable", "--bin", self.sol)
+        self.assertEqual(settings["project_rel"], product.name)
+        self.assertEqual(settings["verify"], "verify.sh")
+        self.assertTrue(self.cli("doctor")["enabled"])
+        self.assertEqual(self.cli("list")["data"]["total"], 0)
+        self.assertEqual(self.cli("list", cwd=product, exit=1)["error"]["code"], "not_enabled")
+        self.assertEqual([p.name for p in product.iterdir()], [".git"])
+        calls = (self.root / "log").read_bytes()
+        (product / ".sol-worker").touch()
+        self.assertEqual(self.cli("list", exit=1)["error"]["code"], "recursive_call")
+        (product / ".sol-worker").unlink()
+        for text in ["project_rel=other", "project_rel=製品 app"]:
+            profile.write_text(text)
+            self.assertEqual(self.cli("list", exit=1)["error"]["code"], "layout_changed")
+        profile.unlink()
+        self.assertEqual(self.cli("list", exit=1)["error"]["code"], "layout_changed")
+        (self.repo / "alias").symlink_to(product)
+        for text in ["project_rel=alias", "project_rel=missing", "project_rel=other\nproject_rel=製品 app"]:
+            profile.write_text(text)
+            self.assertEqual(self.cli("list", exit=1)["error"]["code"], "invalid_layout")
+        self.assertEqual((self.root / "log").read_bytes(), calls)
+        self.assertFalse(self.cli("disable")["enabled"])
+
+    def test_parent_tools_work_but_product_cannot_supply_the_layout_resolver(self):
+        product = self.repo / "checkout"
+        subprocess.run(["git", "init", "-q", "-b", "feat/test", product],
+                       env=self.env, check=True, timeout=5)
+        (self.repo / ".codex-harness-profile").write_text("project_rel=checkout\n")
+        (self.root / "expected-project").write_text(str(product))
+        tools = self.repo / "tools"
+        tools.mkdir()
+        for name, binary in [("harness", self.env["CODEX_HARNESS_BIN"]), ("sol", self.sol)]:
+            program = tools / name
+            program.write_text("#!/bin/sh\nexec " + shlex.quote(str(binary)) + ' "$@"\n')
+            program.chmod(0o755)
+        env = dict(self.env, CODEX_HARNESS_BIN=str(tools / "harness"))
+        self.assertTrue(self.cli("enable", "--bin", tools / "sol", env=env)["enabled"])
+        self.assertEqual(self.cli("list", env=env)["data"]["total"], 0)
+        self.assertEqual([p.name for p in product.iterdir()], [".git"])
+        unsafe = product / "resolver"
+        unsafe.write_text("#!/bin/sh\ntouch resolver-ran\nexit 1\n")
+        unsafe.chmod(0o755)
+        env = dict(self.env, CODEX_HARNESS_BIN=str(unsafe))
+        self.assertEqual(self.cli("list", env=env, exit=1)["error"]["code"], "guard_changed")
+        self.cli("disable")
+        result = self.cli("doctor", "--bin", tools / "sol", env=env, exit=1)
+        self.assertEqual(result["error"]["code"], "harness_unavailable")
+        self.assertFalse((self.repo / "resolver-ran").exists())
+        self.assertFalse((product / "resolver-ran").exists())
+
+    def test_private_workspace_registration_detects_replaced_checkout_and_disables_with_broken_profile(self):
+        env = dict(self.env, SOL_BRIDGE_DIR=str(self.root / "private"))
+        profile = self.repo / ".codex-harness-profile"
+        product = self.repo / "product"
+        profile.write_text("project_rel=product\n")
+        subprocess.run(["git", "init", "-q", "-b", "codex/test", product], env=env, check=True, timeout=5)
+        configured = self.cli("enable", "--bin", self.sol, env=env)
+        self.assertEqual(configured["runtime"]["full_check"], "unavailable")
+        self.assertTrue(self.cli("doctor", "--read-only", env=env)["enabled"])
+        self.assertEqual(self.cli("doctor", "--harness-root", self.root, env=env, exit=2)["error"]["code"],
+                         "invalid_harness_root")
+        log = (self.root / "log").read_bytes()
+        saved = product.rename(self.repo / "previous")
+        subprocess.run(["git", "init", "-q", "-b", "codex/test", product], env=env, check=True, timeout=5)
+        self.assertEqual(self.cli("list", env=env, exit=1)["error"]["code"], "wrong_project")
+        product.rename(self.repo / "replacement")
+        saved.rename(product)
+        profile.write_text("project_rel=removed\n")
+        self.assertEqual(self.cli("list", env=env, exit=1)["error"]["code"], "invalid_layout")
+        self.assertFalse(self.cli("disable", env=env)["enabled"])
+        self.assertEqual((self.root / "log").read_bytes(), log)
 
     def test_opt_in_and_missing(self):
         self.cli("doctor", "--bin", self.root / "missing", exit=1)
@@ -383,6 +471,34 @@ runpy.run_path(sys.argv[0], run_name='__main__')
                 self.assertEqual(result["error"]["code"], code)
                 self.assertTrue(marker.exists())
         self.assertEqual(before, (self.root / "log").read_bytes())
+
+    def test_outer_test_snapshot_ignores_python_cache_but_binds_inputs(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from acceptance import Stop, outer_tests
+        tests = self.repo / "harness-tests"
+        suite = tests / "suite"
+        suite.mkdir(parents=True)
+        helper = suite / "helper.py"
+        helper.write_text("RESULT = 42\n")
+        initial = outer_tests(tests)
+        cache = suite / "__pycache__"
+        cache.mkdir()
+        bytecode = cache / "helper.cpython-312.pyc"
+        bytecode.write_bytes(b"generated")
+        self.assertEqual(outer_tests(tests), initial)
+        bytecode.write_bytes(b"regenerated")
+        self.assertEqual(outer_tests(tests), initial)
+        helper.write_text("RESULT = 100\n")
+        self.assertNotEqual(outer_tests(tests), initial)
+        changed = outer_tests(tests)
+        (suite / "fixture.json").write_text("{}")
+        self.assertNotEqual(outer_tests(tests), changed)
+        changed = outer_tests(tests)
+        (cache / "input.py").write_text("value = 1\n")
+        self.assertNotEqual(outer_tests(tests), changed)
+        (tests / "__pycache__").symlink_to(cache, target_is_directory=True)
+        with self.assertRaisesRegex(Stop, "unsafe_checks"):
+            outer_tests(tests)
 
     def test_outer_full_dispatch_requires_an_explicit_positive_branch(self):
         sys.path.insert(0, str(BRIDGE.parent))

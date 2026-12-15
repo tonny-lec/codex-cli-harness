@@ -4,7 +4,7 @@ pub mod pre_tool;
 pub mod prompt;
 pub mod session;
 pub mod stop;
-mod target;
+pub mod target;
 pub(crate) mod verify;
 
 use crate::cli::HookEvent;

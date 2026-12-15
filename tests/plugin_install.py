@@ -271,6 +271,8 @@ def test(root, binary):
     assert sol("doctor", "--bin", root/"no-sol", expect=1)["error"]["code"] == "sol_unavailable"
     (project/"go.mod").write_text("module example.com/demo\n")
     assert "go test ./..." in run(runner, "suggest", env=env, cwd=project)
+    assert json.loads(run(runner, "project-layout", env=env, cwd=project)) == {
+        "project_rel": ".", "verify": ".codex/verify.sh"}
     assert not (config/"harness-plugin").exists()
     hook("PreToolUse", "pre_tool_safe_command.json")
     assert json.loads(call(runner, "doctor", "--json"))["ok"]
@@ -294,7 +296,9 @@ def test(root, binary):
     assert not (project/"sol-bridge").exists()
     start = run(runner, "hook", "session-start", env=env, cwd=project,
                 data=json.dumps(dict(session_id="initial", cwd=str(project), source="startup")))
-    assert "$harness:sol" in json.loads(start)["hookSpecificOutput"]["additionalContext"]
+    assert not start, "Registration must leave ordinary parent conversations alone"
+    policy_file = install/"codex/skills/sol/agents/openai.yaml"
+    assert "allow_implicit_invocation: false" in policy_file.read_text()
     combined = json.loads(run("bash", install/"codex/skills/harness-reflect/scripts/summarize.sh", "1", "--sol",
                               env=env, cwd=project))
     assert combined["hooks"]["pre_tool_blocks"] == 1 and combined["hooks"]["by_role"]["sol_parent"] == 1
@@ -320,7 +324,7 @@ def test(root, binary):
     saved.rename(external_policy)
     start = run(runner, "hook", "session-start", env=env, cwd=project,
                 data=json.dumps(dict(session_id="external", cwd=str(project), source="startup")))
-    assert "$harness:sol" in json.loads(start)["hookSpecificOutput"]["additionalContext"]
+    assert not start.strip()
     assert sol("list")["data"]["total"] == 0
     assert not sol("disable")["enabled"]
     del env["SOL_BRIDGE_DIR"]

@@ -41,7 +41,7 @@
 | --- | --- |
 | [何の許可を求められた？](../../crates/codex-harness/src/hooks/permission.rs) | `PermissionRequest` で通知の意味を確認し、`prefix_rule` で操作別の判定を調べる。承認先や取り消せない影響は別に確かめる。 |
 | [編集したのに止まった](../../codex/hooks.json) | `PreToolUse` は操作前、`PostToolUse` は操作後、`Stop` は応答の終了前。まずいつ起きたかを確認する。 |
-| 検査が動かない [L74](../../crates/codex-harness/src/hooks/target.rs#L74) | `CLEAN_TREE`、`NO_VERIFY_CONTRACT`、`VERIFY_UNCONFIGURED` を区別する。入れ子では目印の `project_rel` を確認する。 |
+| 検査が動かない [L93](../../crates/codex-harness/src/hooks/target.rs#L93) | `CLEAN_TREE`、`NO_VERIFY_CONTRACT`、`VERIFY_UNCONFIGURED` を区別する。入れ子では目印の `project_rel` を確認する。 |
 | [どの手順を頼む？](../../codex/AGENTS.md) | 「原因を再現したい」「設計の由来を知りたい」など、問いに合うスキルを選ぶ。例文の `$` も入力に含める。 |
 | 原文を読みたい | 表の項目名や行番号を選ぶと、対応するファイルを開ける。コードと設定の行番号はこの版のもの。Markdown はファイル内で見出しや用語を検索する。 |
 | 日常の使い方を試したい | [検証のチュートリアル](tutorial.md) で、導入前に未設定・失敗・成功の違いを確かめられる。 |

@@ -2,13 +2,13 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 
-fn regular(path: &str) -> bool {
+fn regular(path: impl AsRef<Path>) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
 
-fn contents(path: &str) -> Option<String> {
+fn contents(path: impl AsRef<Path>) -> Option<String> {
     const MAX_BYTES: u64 = 1024 * 1024;
-    if !regular(path) {
+    if !regular(&path) {
         return None;
     }
     let mut body = String::new();
@@ -21,17 +21,17 @@ fn contents(path: &str) -> Option<String> {
 }
 
 /// Only print fixed command names. Never display a project's script body or execute it.
-fn node_commands() -> Vec<String> {
-    let Some(pkg) =
-        contents("package.json").and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+fn node_commands(root: &Path) -> Vec<String> {
+    let Some(pkg) = contents(root.join("package.json"))
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
     else {
         return Vec::new();
     };
-    let manager = if regular("pnpm-lock.yaml") {
+    let manager = if regular(root.join("pnpm-lock.yaml")) {
         "pnpm"
-    } else if regular("yarn.lock") {
+    } else if regular(root.join("yarn.lock")) {
         "yarn"
-    } else if regular("bun.lock") || regular("bun.lockb") {
+    } else if regular(root.join("bun.lock")) || regular(root.join("bun.lockb")) {
         "bun"
     } else {
         "npm"
@@ -53,7 +53,9 @@ pub(super) fn verification_hint() {
         .symlink_metadata()
         .is_ok()
     {
-        println!("検証先の指定あり。外側で設定を維持し、検査候補は開発先で確認してください。");
+        println!(
+            "検証先の指定あり。外側で設定を維持し、suggest で開発先の検査候補を確認してください。"
+        );
     } else if Path::new(".codex").is_symlink() || Path::new(script).is_symlink() {
         println!("検証先にリンクがあります。参照先を確認してください。");
     } else if regular(script) {
@@ -75,25 +77,36 @@ pub(super) fn verification_hint() {
 }
 
 pub fn print_suggestions() -> i32 {
-    verification_hint();
-    let mut commands = node_commands();
-    if regular("Cargo.toml") {
+    let (root, script) = match codex_harness::hooks::target::project_layout(Path::new(".")) {
+        Ok(layout) => layout,
+        Err(code) => {
+            eprintln!("{code}: .codex-harness-profile の開発先を確認してください。");
+            return 2;
+        }
+    };
+    if root == Path::new(".") && script == ".codex/verify.sh" {
+        verification_hint();
+    } else {
+        println!("検証は外側の ./{script} から開発先を指定して実行します。");
+    }
+    let mut commands = node_commands(&root);
+    if regular(root.join("Cargo.toml")) {
         commands.push("cargo test --workspace".into());
         commands.push("cargo build --workspace".into());
     }
-    if regular("go.mod") {
+    if regular(root.join("go.mod")) {
         commands.push("go test ./...".into());
     }
-    if regular("pytest.ini")
-        || regular("pytest.toml")
-        || contents("pyproject.toml").is_some_and(|s| s.contains("[tool.pytest"))
+    if regular(root.join("pytest.ini"))
+        || regular(root.join("pytest.toml"))
+        || contents(root.join("pyproject.toml")).is_some_and(|s| s.contains("[tool.pytest"))
     {
         commands.push("python3 -m pytest".into());
     }
     if commands.is_empty() {
         println!("候補が見つかりません。CI と開発手順でテストコマンドを確認してください。");
     } else {
-        println!("現在のフォルダーで見つけた検査候補（未実行）");
+        println!("開発先で見つけた検査候補（未実行）");
         for cmd in commands {
             println!("  {cmd}");
         }

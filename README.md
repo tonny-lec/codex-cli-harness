@@ -24,11 +24,21 @@ codex plugin add harness@codex-cli-harness
 
 [一時的に試す](docs/ja/install.md#sandbox) · [解除する](docs/ja/install.md#remove) · [Homebrew と日本語の対話式設定](docs/ja/install.md#brew) · [配布ファイルと SHA-256](https://github.com/tonny-lec/codex-cli-harness/releases/tag/v0.2.0)
 
+## 開発リポジトリには製品コードだけを置く場合
+
+`workspace/` で Codex を起動します。親の `workspace/` と子の `workspace/project/` は別々に Git 管理できます。フォルダー名は任意です。
+
+> $harness:project-init 開発先は ./project、資料は ./docs です。検証スクリプトと追加の検査は親に置き、開発先には何も追加せず、入れ子の legacy 構成で設定してください。
+
+[親にツールと資料を置く手順](docs/ja/project.md#workspace)では、既存の指示や資料を残し、子の変更を親から検証します。Sol を使わない場合もこの配置で作業できます。
+
 ## Sol と一緒に使う場合
 
 **ソース版のオプションです。** [導入と最初の調査](docs/ja/sol.md#start)に従ってローカル版を追加します。確認済みの Sol を別に用意し、対象のルートで `$harness:sol` に診断と有効化を依頼します。公開版 v0.2.0、Homebrew、配布バイナリだけではこの機能は入りません。
 
-> 在庫 0 が販売中になる原因を調べて。まず根拠と反証だけ見せてください。
+**登録後も通常の会話、質問、開発は親で続けられます。** Sol に任せる依頼だけ、プラグインでは `$harness:sol`、一括導入では `$sol` を付けます。
+
+> $harness:sol 在庫 0 が販売中になる原因を調べて。まず根拠と反証だけ見せてください。
 
 親は要件、進捗、承認を管理し、Sol が選択した入力で調査します。実装・レビュー・原本への適用は個別に判断します。最初は直列で、モデルを使う前に送信対象と上限を確認します。
 

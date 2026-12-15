@@ -103,11 +103,7 @@ fn session_start_uses_only_the_selected_private_bridge_directory() {
         )
     };
     let selected = dir.to_str().unwrap();
-    let msg = start(selected);
-    assert!(
-        msg.contains("$sol") && !msg.contains("MUST_NOT_APPEAR"),
-        "{msg}"
-    );
+    assert!(start(selected).is_empty());
     assert!(start("relative").is_empty());
     fs::write(dir.join(".git"), "").unwrap();
     assert!(start(selected).is_empty());
@@ -121,10 +117,33 @@ fn session_start_uses_only_the_selected_private_bridge_directory() {
     )
     .unwrap();
     assert!(start(selected).is_empty());
+
+    // Registration still identifies the parent for telemetry, never for routing.
+    let log = fs::read_dir(home.join("telemetry"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let events = fs::read_to_string(log).unwrap();
+    let roles: Vec<_> = events
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["role"].clone())
+        .collect();
+    assert_eq!(
+        roles,
+        [
+            "sol_parent",
+            "standalone",
+            "standalone",
+            "standalone",
+            "standalone"
+        ]
+    );
 }
 
 #[test]
-fn only_enabled_parent_gets_routing_and_both_keep_all_protections() {
+fn registration_does_not_route_conversations_or_change_protections() {
     let project = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let (cwd, home) = (project.path(), home.path());
@@ -145,14 +164,15 @@ fn only_enabled_parent_gets_routing_and_both_keep_all_protections() {
     fs::set_permissions(home.join("sol-bridge"), fs::Permissions::from_mode(0o700)).unwrap();
     fs::write(&optin, r#"{"version":1,"untrusted":"MUST_NOT_APPEAR"}"#).unwrap();
     fs::set_permissions(&optin, fs::Permissions::from_mode(0o600)).unwrap();
-    let parent: Value = serde_json::from_str(&start(None)).unwrap();
-    let msg = parent["hookSpecificOutput"]["additionalContext"]
-        .as_str()
-        .unwrap();
-    assert!(msg.contains("$sol") && !msg.contains("MUST_NOT_APPEAR"));
-    assert!(msg.contains("progress") && msg.contains("resume"));
-    assert!(msg.contains("technical planning") && msg.contains("recovery approval"));
-    assert!(msg.len() < 318, "keep routing shorter than Phase 6");
+    assert!(start(None).is_empty());
+    let prompt = || invoke(home, cwd, "user-prompt-submit", "user_prompt_safe", None);
+    assert!(prompt().is_empty());
+    let followup = prompt();
+    assert!(followup.contains("UserPromptSubmit"));
+    assert!(!followup.contains("MUST_NOT_APPEAR"));
+    assert!(!followup
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| word.eq_ignore_ascii_case("sol")));
     for pair in [
         ("SOL_ROLE", "worker"),
         ("SOL_DEPTH", "1"),

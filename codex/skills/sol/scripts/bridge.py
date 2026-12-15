@@ -1,4 +1,4 @@
-"""Parent-only CLI. Use python3 -I bridge.py in the selected project root."""
+"""Parent-only CLI. Use python3 -I bridge.py at the registration root."""
 from contextlib import ExitStack
 import json
 import os
@@ -12,10 +12,10 @@ import time
 HERE = Path(__file__).resolve()
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE.parent))
-from protocol import (COMMANDS, EFFECTS, MODEL, Stop, count, decode, digest, ident, is_hash,
+from protocol import (COMMANDS, EFFECTS, MODEL, Stop, Workspace, count, decode, digest, ident, is_hash,
                       regular, require, timing, worker)
 from budget import admit, lease
-from registration import location
+from registration import location, policy_home
 from startup import configured, local_report, setup
 from monitor import Monitor, prepare_recovery, proposal, stopped_progress
 
@@ -34,7 +34,7 @@ OPTIONS = {
 }
 NO_CASE = {"enable", "doctor", "disable", "list", "capabilities", "create", "reflect", "works"}
 FLAGS = {"history", "detail", "json", "work", "compact", "summary", "sandbox", "read-only"}
-HELP = """Sol 連携   プロジェクトのルートで実行。登録先は SOL_BRIDGE_DIR、案件の保存先は SOL_STATE_DIR で指定
+HELP = """Sol 連携   親のハーネスまたは開発先の登録したルートで実行。登録先は SOL_BRIDGE_DIR、案件の保存先は SOL_STATE_DIR で指定
   doctor --read-only [--harness-root /path/to/outer]  書き込み・外部コマンドなしで登録と保存先の識別情報を照合
   doctor [--bin /path/to/sol] [--harness-root /path/to/outer] [--sandbox]  互換性・保存先・検査環境を確認
   enable [--bin /path/to/sol] [--harness-root /path/to/outer] [--timeout 秒] [--jobs 1|2] [--budget 12]
@@ -53,7 +53,7 @@ HELP = """Sol 連携   プロジェクトのルートで実行。登録先は SO
   実行の監視  --wait 初回秒数 [--max-wait 総秒数]    停止後の復旧  --recover context|split
   apply 案件ID --revision 版 --plan 計画ID --run 実行ID
 承認対象は初回に終了3。同じ引数と --approval - で確認した承認 JSON を標準入力から渡します。
-その他の操作と引数は sol case v1 に準拠。対象は起動ディレクトリ。進捗・再開以外は JSON 出力。"""
+その他の操作と引数は sol case v1 に準拠。対象は現在地の .codex-harness-profile にある project_rel（目印がなければ現在地）。--read は開発先を基準に指定。進捗・再開以外は JSON 出力。"""
 
 
 def parse(argv):
@@ -352,16 +352,28 @@ def attach_run_diagnosis(client, path, case, opts, failure):
 def dispatch(argv, stack):
     require(not worker(), "recursive_call")
     action, case, opts = parse(argv)
-    root = Path.cwd().resolve()
-    if opts.get("read-only"):
-        require(opts.keys() <= {"read-only", "harness-root"}, "invalid_arguments", 2)
-        return local_report(root, location(root), opts)
-    path = location(root)
-    if action in ("doctor", "enable", "disable"):
-        return setup(action, opts, root, path, stack)
+    launch = Path.cwd().resolve()
+    path = location(launch)
+    if action == "disable":
+        return setup(action, opts, launch, path, stack)
+    workspace = Workspace.read(launch)
+    root = workspace.root if workspace else launch
+    if workspace:
+        require(not worker(root), "recursive_call")
+        require(not path.is_relative_to(root) and not policy_home().is_relative_to(root), "unsafe_home")
+        require(opts.get("harness-root", str(launch)) == str(launch), "invalid_harness_root", 2)
+    if action in ("doctor", "enable"):
+        if opts.get("read-only"):
+            require(opts.keys() <= {"read-only", "harness-root"}, "invalid_arguments", 2)
+            result = local_report(root, path, opts, workspace)
+        else:
+            result = setup(action, opts, root, path, stack, workspace)
+        if workspace:
+            result.update(project_rel=workspace.project_rel, verify=workspace.verify)
+        return result
     read_only = (action in READS | {"dashboard", "resume", "works", "list", "reflect", "capabilities"}
                  or (action == "plan" and "task" not in opts))
-    client = configured(root, path, stack, read_only=read_only)
+    client = configured(root, path, stack, read_only=read_only, workspace=workspace)
     if action == "reflect":
         from reflection import reflect
         days = opts.get("days", "30")
@@ -463,6 +475,8 @@ def main():
             "state_changed": "登録した保存先の接続と SOL_STATE_DIR を確認してください。移行時は履歴を確認してから再登録します",
             "home_changed": "登録時の HOME と CODEX_HOME を確認してください",
             "scratch_changed": "登録時の SOL_TMPDIR と専用領域の接続を確認してください",
+            "invalid_layout": "親の .codex-harness-profile と開発先の Git ルートを確認してください",
+            "layout_changed": "登録時の配置と異なります。開発先と進行中の案件を照合し、意図した変更なら親で再登録してください",
             "invalid_harness_root": "外側の実体パス、プロファイルと開発対象の Git ルートを確認してください",
             "probe_unsupported": "この Sol は追加診断に未対応です。サンドボックスは未確認です",
             "locking_unavailable": "共有・同期先の排他機能を確認してください。競合する操作は保留します",

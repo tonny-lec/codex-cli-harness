@@ -25,6 +25,19 @@ fn main() {
         Command::Uninstall(args) => onboarding::manage(&codex_home, args, true),
         Command::Status => onboarding::status(&codex_home),
         Command::Suggest => onboarding::suggest::print_suggestions(),
+        Command::ProjectLayout => match hooks::target::project_layout(std::path::Path::new(".")) {
+            Ok((project, verify)) => {
+                println!(
+                    "{}",
+                    serde_json::json!({"project_rel": project, "verify": verify})
+                );
+                0
+            }
+            Err(code) => {
+                eprintln!("{code}: check .codex-harness-profile");
+                2
+            }
+        },
         Command::SolGuard => hooks::pre_tool::sol_guard(&codex_home),
         Command::Hook(args) => {
             let event = args.event;

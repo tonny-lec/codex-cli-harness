@@ -11,6 +11,23 @@ pub(super) struct Target {
     pub root: PathBuf,
     pub repos: Vec<PathBuf>,
     pub legacy: bool,
+    project_rel: Option<PathBuf>,
+}
+
+/// Suggestions and Sol must select a checkout only from an explicit local profile.
+/// Stop's fallback scan of unmarked directories is not a project selection.
+pub fn project_layout(cwd: &Path) -> Result<(PathBuf, &'static str), &'static str> {
+    match cwd.join(MARKER).symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Ok((PathBuf::from("."), ".codex/verify.sh"));
+        }
+        Err(_) => return Err("INVALID_VERIFY_TARGET"),
+        Ok(_) => (),
+    }
+    let target =
+        Target::resolve(cwd, &GitContext::for_tool(cwd))?.ok_or("INVALID_VERIFY_TARGET")?;
+    let script = target.script_rel();
+    Ok((target.project_rel.ok_or("INVALID_VERIFY_TARGET")?, script))
 }
 
 impl Target {
@@ -48,6 +65,7 @@ impl Target {
                 root: repo.clone(),
                 repos: vec![repo.clone()],
                 legacy: false,
+                project_rel: None,
             }));
         }
         if cwd
@@ -68,6 +86,7 @@ impl Target {
             root: cwd,
             repos,
             legacy: false,
+            project_rel: None,
         }))
     }
 
@@ -117,6 +136,7 @@ impl Target {
             root: root.to_path_buf(),
             repos: vec![repo],
             legacy,
+            project_rel: Some(rel.to_path_buf()),
         })
     }
 

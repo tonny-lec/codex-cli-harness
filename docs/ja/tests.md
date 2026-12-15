@@ -34,9 +34,9 @@
 
 | 試験 | 対象と限界 |
 | --- | --- |
-| [`sol_hooks.rs`](../../crates/codex-harness/tests/sol_hooks.rs)・[`sol_protocol.py`](../../tests/sol_protocol.py) | `--fast` と `--full` に含む。Sol 未導入、非互換、登録先の指定、読み取り診断で書き込みと外部コマンド起動がないこと、旧登録の権限、入力と保存先の障害、状態の再照会、不正 JSON、再帰、親と子の案内と保護、記録の重複・欠測・停止、依存・失効、版の競合、100 工程の差分と破損を調べる。時刻を制御し、監視時の延長、上限、重複した観測、進展不明を区別する。保存先は一時領域。 |
-| [`sol_integration.py`](../../tests/sol_integration.py) | 別途用意した Sol CLI、Git、本物の検査と固定の Codex 代役。承認と再送、保護対象、独立検査、レビュー、原本の変更、適用中断、検証失敗、再開、並列調査、集計、別の作業ツリー、連続適用と完了後の失効を確認する。[監視と復旧](sol.md#monitor)は同じプロセスの継続、層ごとの時間切れ、反復停止、拒否、変更した依頼への新しい承認と残枠を確認する。保存・排他、追加診断の対応有無、旧登録からの再開、外側の検査入口と承認の一致、引数不適合時の原本保持、複数の登録先での同時実行も確認する。代役から OS の隔離の強さや実モデル内部の活動は測れない。 |
-| [`sol_codex.py`](../../tests/sol_codex.py) | 実際の Codex CLI の接続先を一時環境のループバックに限定した固定応答。登録前後と子での案内、親の指示、配布したスキルでの処理、解除、100 工程のツール出力と次の要求サイズを確認する。フックの信頼を自動承認しない。 |
+| [`sol_hooks.rs`](../../crates/codex-harness/tests/sol_hooks.rs)・[`sol_protocol.py`](../../tests/sol_protocol.py) | `--fast` と `--full` に含む。Sol 未導入、非互換、登録先の指定、読み取り診断で書き込みと外部コマンド起動がないこと、旧登録の権限、入力と保存先の障害、状態の再照会、不正 JSON、再帰、登録後も親子に委譲指示が出ないことと保護の維持、記録の重複・欠測・停止、依存・失効、版の競合、100 工程の差分と破損を調べる。時刻を制御し、監視時の延長、上限、重複した観測、進展不明を区別する。保存先は一時領域。 |
+| [`sol_integration.py`](../../tests/sol_integration.py) | 別途用意した Sol CLI、Git、本物の検査と固定の Codex 代役。承認と再送、保護対象、独立検査、レビュー、原本の変更、適用中断、検証失敗、再開、並列調査、集計、別の作業ツリー、連続適用と完了後の失効を確認する。[監視と復旧](sol.md#monitor)は同じプロセスの継続、層ごとの時間切れ、反復停止、拒否、変更した依頼への新しい承認と残枠を確認する。保存・排他、追加診断の対応有無、旧登録からの再開、親子が別 Git の場合の開発先、外側の検査入口と承認の一致、引数不適合時の原本保持、複数の登録先での同時実行も確認する。代役から OS の隔離の強さや実モデル内部の活動は測れない。 |
+| [`sol_codex.py`](../../tests/sol_codex.py) | 実際の Codex CLI の接続先を一時環境のループバックに限定した固定応答。親子の通常入力には Sol が入らず、明示した依頼だけに本文が入ること、配布したスキルでの処理、解除、100 工程のツール出力と次の要求サイズを確認する。フックの信頼を自動承認しない。 |
 | [`sol_progress_experiment.py`](../../tests/sol_progress_experiment.py) | Phase 6 と同じ案件の照会、3〜100 工程の合成計画、失敗、変更・不変時、別端末、長期履歴の比較。時間、バイト、文字、子プロセス、任意の語彙を使った推定を分ける。 |
 | [`sol_experiment.py`](../../tests/sol_experiment.py) | 固定編集での 5 構成、同一の計算を使う直列・並列の比較。モデルの正答率、実費、人の判断時間は分からない。 |
 
@@ -75,10 +75,10 @@
 | [Codex の認識](../../tests/plugin_install.py#L33) | ローカルの app-server に問い合わせる。7 イベントは未信頼、スキルは `harness:project-init` と `harness:sol` を含むソース版の 13 件。モデルへの依頼は送らない。 |
 | [更新](../../tests/plugin_install.py#L253) | 配布元の更新と同じ版の再登録後にも実行ファイルが存在し、登録を確認できる。 |
 | [フックと記録](../../tests/plugin_install.py#L258) | フック定義のコマンドに架空の入力を渡す。許可と拒否が 1 件ずつで、専用の設定と記録が使われる。 |
-| [登録先の分離](../../tests/plugin_install.py#L304) | `SOL_BRIDGE_DIR` の指定、初回登録、ポリシー消失時の停止と復元、セッション開始と解除を確認する。 |
-| [初回の設定保存](../../tests/plugin_install.py#L330) | ポリシーの権限、手作業で加えた変更の保持、既存ポリシーが消失した場合と同名のフォルダーがある場合の停止を確認する。 |
-| [検査の実行結果](../../tests/plugin_install.py#L345) | ひな型、失敗する例、通る例で `not_run`、`failed`、`passed` がそれぞれ 1 件になる。 |
-| [解除後](../../tests/plugin_install.py#L359) | プラグインのキャッシュが外れ、利用者が編集した設定は残る。 |
+| [登録先の分離](../../tests/plugin_install.py#L308) | `SOL_BRIDGE_DIR` の指定、初回登録、ポリシー消失時の停止と復元、セッション開始と解除を確認する。 |
+| [初回の設定保存](../../tests/plugin_install.py#L334) | ポリシーの権限、手作業で加えた変更の保持、既存ポリシーが消失した場合と同名のフォルダーがある場合の停止を確認する。 |
+| [検査の実行結果](../../tests/plugin_install.py#L349) | ひな型、失敗する例、通る例で `not_run`、`failed`、`passed` がそれぞれ 1 件になる。 |
+| [解除後](../../tests/plugin_install.py#L363) | プラグインのキャッシュが外れ、利用者が編集した設定は残る。 |
 
 Codex による発見と各コマンドの動作を分けて試験しています。個人のフックを自動的に信頼する操作や、対話画面でのモデルの応答は試験に含めません。
 
@@ -255,9 +255,11 @@ Codex による発見と各コマンドの動作を分けて試験していま�
 | --- | --- |
 | 58　`default_and_both_modes_signal_unconfigured_until_replaced` [L23](../../crates/codex-harness/tests/scaffold.rs#L23) | 引数なし・高速・全体のいずれも未設定を伝える。実際の検査を入れるまで合格とは扱わない。 |
 | 59　`nested_guide_points_to_the_actual_script_and_reruns_preserve_user_files` [L40](../../crates/codex-harness/tests/scaffold.rs#L40) | 入れ子の指示書が本当の入口を指し、再実行時にも既存のファイルを維持する。 |
-| 60　`conflicting_marker_stops_before_writing_other_files` [L101](../../crates/codex-harness/tests/scaffold.rs#L101) | 異なる目印がすでにあれば、ほかのファイルを書き込む前に中断する。 |
-| 61　`symlinked_config_directory_cannot_redirect_scaffolding_into_dev` [L121](../../crates/codex-harness/tests/scaffold.rs#L121) | 設定ディレクトリのリンクを経て開発側に書き込むことを防ぐ。 |
-| 62　`invalid_dev_git_or_ambiguous_arguments_do_not_create_a_contract` [L140](../../crates/codex-harness/tests/scaffold.rs#L140) | 開発先が有効な Git でない場合や引数があいまいな場合に、検査入口を作らない。 |
+| 60　`conflicting_marker_stops_before_writing_other_files` [L152](../../crates/codex-harness/tests/scaffold.rs#L152) | 異なる目印がすでにあれば、ほかのファイルを書き込む前に中断する。 |
+| 61　`symlinked_config_directory_cannot_redirect_scaffolding_into_dev` [L172](../../crates/codex-harness/tests/scaffold.rs#L172) | 設定ディレクトリのリンクを経て開発側に書き込むことを防ぐ。 |
+| 62　`invalid_dev_git_or_ambiguous_arguments_do_not_create_a_contract` [L218](../../crates/codex-harness/tests/scaffold.rs#L218) | 開発先が有効な Git でない場合や引数があいまいな場合に、検査入口を作らない。 |
+| 63　`git_managed_workspace_uses_only_the_selected_checkout` [L101](../../crates/codex-harness/tests/scaffold.rs#L101) | 親と複数の子がそれぞれ Git 管理されていても、明示した開発先だけで検査候補を探す。親の資料や子のファイルを変えない。 |
+| 64　`nested_checkout_cannot_double_as_the_harness_directory` [L200](../../crates/codex-harness/tests/scaffold.rs#L200) | ハーネスの配置先と開発先が同じ場合に、目印や検証スクリプトを書かずに止まる。 |
 
 **原文**　[`scaffold.rs`](../../crates/codex-harness/tests/scaffold.rs)
 
@@ -271,9 +273,9 @@ Codex による発見と各コマンドの動作を分けて試験していま�
 
 | 番号と試験名 | 試験が確かめる振る舞い |
 | --- | --- |
-| 63　`pre_tool_use_checks_patch_targets_in_string_and_object_inputs` [L1431](../../crates/codex-harness/tests/hooks_integration.rs#L1431) | 文字列、`patch`、`command` の 3 形式で、保護対象の追加・更新・削除・移動をすべて止める。通常のファイルと別のツールの説明文は通す。 |
-| 64　`pre_tool_use_checks_the_execution_checkout_without_moving_the_session` [L1486](../../crates/codex-harness/tests/hooks_integration.rs#L1486) | 絶対パス、相対パス、JSON 文字列の引数でツールの作業先を判定する。保護された側へのコミットだけを止め、実行前後の記録と会話の開始・終了判定の場所を区別する。 |
-| 65　`pre_tool_use_applies_git_directory_changes_in_order` [L1562](../../crates/codex-harness/tests/hooks_integration.rs#L1562) | `workdir` と `git -C` を組み合わせた場合と、複数の `-C` を使う場合を調べる。引数を空白で区切る形とつなげる形の両方で保護先を見つける。 |
+| 65　`pre_tool_use_checks_patch_targets_in_string_and_object_inputs` [L1431](../../crates/codex-harness/tests/hooks_integration.rs#L1431) | 文字列、`patch`、`command` の 3 形式で、保護対象の追加・更新・削除・移動をすべて止める。通常のファイルと別のツールの説明文は通す。 |
+| 66　`pre_tool_use_checks_the_execution_checkout_without_moving_the_session` [L1486](../../crates/codex-harness/tests/hooks_integration.rs#L1486) | 絶対パス、相対パス、JSON 文字列の引数でツールの作業先を判定する。保護された側へのコミットだけを止め、実行前後の記録と会話の開始・終了判定の場所を区別する。 |
+| 67　`pre_tool_use_applies_git_directory_changes_in_order` [L1562](../../crates/codex-harness/tests/hooks_integration.rs#L1562) | `workdir` と `git -C` を組み合わせた場合と、複数の `-C` を使う場合を調べる。引数を空白で区切る形とつなげる形の両方で保護先を見つける。 |
 
 **関連**　[パッチの読み方](hooks.md#arguments) · [ブランチ判定の例](hooks.md#workdir) · [記録の読み方](telemetry.md#log)
 

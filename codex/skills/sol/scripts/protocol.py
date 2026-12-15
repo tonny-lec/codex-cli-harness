@@ -1,6 +1,7 @@
 """Checked, bounded subprocess boundary for the public sol case v1 protocol."""
 from contextlib import ExitStack
 from copy import copy
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -104,10 +105,68 @@ def strings(value):
     return isinstance(value, list) and all(isinstance(x, str) for x in value)
 
 
-def worker():
+def worker(root=None):
+    root = root or Path.cwd()
     return (os.getenv("SOL_ROLE") == "worker" or os.getenv("SOL_DEPTH", "0") != "0" or
             "SOL_PARENT_RUN_ID" in os.environ or
-            any((p / ".sol-worker").is_file() for p in (Path.cwd(), *Path.cwd().parents)))
+            any((p / ".sol-worker").is_file() for p in (root, *root.parents)))
+
+
+@dataclass(frozen=True)
+class Workspace:
+    """Resolve only the explicitly named checkout. Passive diagnosis cannot launch Git or the CLI."""
+    base: Path
+    root: Path
+    project_rel: str
+    verify: str
+    binding: str
+
+    @classmethod
+    def read(cls, base, *, required=False):
+        code = "invalid_harness_root" if required else "invalid_layout"
+        status = 4 if required else 1
+        definition = base / ".codex-harness-profile"
+        try:
+            definition.lstat()
+        except FileNotFoundError:
+            require(not required, code, status)
+            return None
+        require(base.is_absolute() and base.resolve() == base
+                and definition.is_file() and not definition.is_symlink(), code, status)
+        marker = regular(definition, 4096, code)
+        fields = {}
+        for line in marker.decode().split("\n"):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            key, sep, value = line.partition("=")
+            key = key.strip()
+            require(sep and key in ("profile", "project_rel") and key not in fields, code, status)
+            fields[key] = value.strip()
+        profile = fields.get("profile", "standard")
+        require(profile in ("standard", "legacy") and fields.get("project_rel"), code, status)
+        relative = Path(fields["project_rel"])
+        require(not relative.is_absolute(), code, status)
+        root = base
+        for part in relative.parts:
+            if part == "..":
+                require(base.is_relative_to(root) and root.parent != root, code, status)
+                root = root.parent
+            else:
+                root /= part
+        require((relative == Path(".") or not base.is_relative_to(root))
+                and root.resolve() == root and (root / ".git").exists(), code, status)
+        verify = "verify.sh" if profile == "legacy" else ".codex/verify.sh"
+        meta = base.stat()
+        return cls(base, root, fields["project_rel"], verify,
+                   digest([str(base), meta.st_dev, meta.st_ino, sha(marker)]))
+
+    def confirm(self, client):
+        # The preliminary selection above also keeps executable lookup out of the checkout.
+        # Check against Stop's native resolver before any Sol call.
+        rc, raw = execute([client.program(), "project-layout"], self.base, client.env, 5, limit=32768)
+        require(not rc and decode(raw) == {"project_rel": self.project_rel, "verify": self.verify}
+                and Workspace.read(self.base) == self, "invalid_layout")
 
 
 def outside_project(path, root):
@@ -469,13 +528,15 @@ class Client:
         reader._recovery_until = time.monotonic() + min(5, self.timeout)
         return reader
 
-    def __init__(self, binary, root, state, project=None, timeout=900, *, probes, config=None):
+    def __init__(self, binary, root, state, project=None, timeout=900, *, probes, config=None, workspace=None):
         self.root, self.state, self.project, self.timeout = root, state, project, timeout
         self.config = config or {}
         require(state.is_absolute() and state.resolve() == state and outside_project(state, root), "unsafe_state")
         self.env, self.scratch = environment(root, state, probes=probes, config=self.config)
         self.binary = Path(binary)
         require(sol_executable(self.binary, root), "sol_unavailable")
+        if workspace:
+            workspace.confirm(self)
         # A missing or incompatible policy guard must stop before starting Sol.
         self.guard(probe=True)
         caps = self.call("capabilities")["data"]
