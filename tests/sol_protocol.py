@@ -472,6 +472,34 @@ runpy.run_path(sys.argv[0], run_name='__main__')
                 self.assertTrue(marker.exists())
         self.assertEqual(before, (self.root / "log").read_bytes())
 
+    def test_outer_test_snapshot_ignores_python_cache_but_binds_inputs(self):
+        sys.path.insert(0, str(BRIDGE.parent))
+        from acceptance import Stop, outer_tests
+        tests = self.repo / "harness-tests"
+        suite = tests / "suite"
+        suite.mkdir(parents=True)
+        helper = suite / "helper.py"
+        helper.write_text("RESULT = 42\n")
+        initial = outer_tests(tests)
+        cache = suite / "__pycache__"
+        cache.mkdir()
+        bytecode = cache / "helper.cpython-312.pyc"
+        bytecode.write_bytes(b"generated")
+        self.assertEqual(outer_tests(tests), initial)
+        bytecode.write_bytes(b"regenerated")
+        self.assertEqual(outer_tests(tests), initial)
+        helper.write_text("RESULT = 100\n")
+        self.assertNotEqual(outer_tests(tests), initial)
+        changed = outer_tests(tests)
+        (suite / "fixture.json").write_text("{}")
+        self.assertNotEqual(outer_tests(tests), changed)
+        changed = outer_tests(tests)
+        (cache / "input.py").write_text("value = 1\n")
+        self.assertNotEqual(outer_tests(tests), changed)
+        (tests / "__pycache__").symlink_to(cache, target_is_directory=True)
+        with self.assertRaisesRegex(Stop, "unsafe_checks"):
+            outer_tests(tests)
+
     def test_outer_full_dispatch_requires_an_explicit_positive_branch(self):
         sys.path.insert(0, str(BRIDGE.parent))
         from acceptance import outer_dispatch

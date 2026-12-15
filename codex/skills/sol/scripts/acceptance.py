@@ -155,19 +155,27 @@ def outer_tests(folder):
     except FileNotFoundError:
         return None
     require(stat.S_ISDIR(info.st_mode), "unsafe_checks", 4)
-    entries = {".": metadata(info)}
+    # Directory size and timestamps also change when an import fills __pycache__.
+    entries = {".": [info.st_mode, info.st_dev, info.st_ino]}
+    seen = 1
 
     def fail(error):
         raise error
 
     for parent, dirs, files in os.walk(folder, onerror=fail):
-        require(len(entries) + len(dirs) + len(files) <= 50000, "snapshot_limit", 4)
+        seen += len(dirs) + len(files)
+        require(seen <= 50000, "snapshot_limit", 4)
         for name in dirs + files:
             path = Path(parent) / name
             info = path.lstat()
             require(name != ".git" and (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)),
                     "unsafe_checks", 4)
-            entries[str(path.relative_to(folder))] = metadata(info)
+            key = str(path.relative_to(folder))
+            if stat.S_ISDIR(info.st_mode):
+                if name != "__pycache__":
+                    entries[key] = [info.st_mode, info.st_dev, info.st_ino]
+            elif path.parent.name != "__pycache__" or path.suffix != ".pyc":
+                entries[key] = metadata(info)
     return digest(entries)
 
 

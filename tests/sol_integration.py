@@ -1844,10 +1844,12 @@ sys.exit(p.returncode)
                        env=env, check=True, capture_output=True, timeout=10)
         for name in ("check.py", "independent.py"):
             (outer / name).rename(outer / "harness-tests" / name)
+        (outer / "harness-tests/helper.py").write_text("EXPECTED = 8\n")
         # Two possible entry points. Only the outer legacy script should run.
         self.verify.write_text("#!/bin/sh\nexit 91\n")
         verify = outer / "verify.sh"
         verify.write_text('#!/bin/sh\nset -eu\ntest "$1" = --full\ntest -f docs/spec.md\n'
+                          '(cd harness-tests && python3 -E -c "from helper import EXPECTED; assert EXPECTED == 8")\n'
                           'export PYTHONPATH="$PWD/製品 app"\npython3 -B harness-tests/check.py zero\n'
                           'python3 -B harness-tests/check.py normal\npython3 -B harness-tests/independent.py\n')
         self.call("enable", "--bin", SOL)
@@ -1886,6 +1888,7 @@ sys.exit(p.returncode)
         self.assertEqual(done["project"]["status"], "passed")
         self.assertEqual(self.call("resume", self.cid, "--json")["project"]["status"], "passed")
         self.assertEqual((product / "amount.py").read_text(), FIX)
+        self.assertTrue(list((outer / "harness-tests/__pycache__").glob("helper.*.pyc")))
         self.assertEqual({p.name for p in product.iterdir()}, {".git", "amount.py"})
         self.assertFalse((outer / "amount.py").exists())
         self.assertEqual(spec.read_text(), "OUTER_CONTEXT_SENTINEL\n")
